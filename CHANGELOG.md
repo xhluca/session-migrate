@@ -6,6 +6,11 @@ here. Native format compatibility is documented separately in
 
 ## Unreleased
 
+- Fix `catalog refresh` failing every root on Windows volumes whose serial
+  number or file ID exceeds SQLite's signed INTEGER maximum. Unsigned 64-bit
+  `st_dev`/`st_ino` values are now folded into the signed range before storage
+  and unchanged-file comparison, with a regression test for both boundaries.
+
 ## 0.13.0 - 2026-11-16
 
 - Support the exact Linux x86_64 Antigravity CLI 1.4.12 build while retaining
