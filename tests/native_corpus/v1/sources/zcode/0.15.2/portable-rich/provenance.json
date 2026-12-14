@@ -119,7 +119,7 @@
   "sanitization": {
     "required": true,
     "sanitizer": "scripts/native-corpus/sanitize-zcode.py",
-    "sanitizer_git_sha": "fefb719088dc0157b16f071065daa30434a0b980",
+    "sanitizer_git_sha": "6c9f3b92b0595b27d92d60f20e978a9e06eb8f4d",
     "mutations": [
       {
         "selector": "capture workspace and project identifiers",
