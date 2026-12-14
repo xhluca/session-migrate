@@ -22,6 +22,7 @@ from session_migrate.formats import (
     pi,
     qwen,
     vibe,
+    zcode,
 )
 from session_migrate.model import AgentFormat
 
@@ -95,6 +96,10 @@ def locate_session(
         _reject_central_database_cwd(cwd, "Devin")
         database = devin.database_path(home)
         matches = _central_database_match(database, normalized_id, devin.list_sessions)
+    elif source_format == AgentFormat.ZCODE:
+        _reject_central_database_cwd(cwd, "ZCode")
+        database = zcode.database_path(home)
+        matches = _central_database_match(database, normalized_id, zcode.list_sessions)
     else:
         raise SessionMigrateError(
             "OpenCode and Kilo sessions are exported through their official CLIs, "
@@ -246,6 +251,8 @@ def normalized_source_id(source_format: AgentFormat, value: str) -> str:
         return mastracode.normalized_session_id(value)
     if source_format == AgentFormat.DEVIN:
         return devin.normalized_session_id(value)
+    if source_format == AgentFormat.ZCODE:
+        return zcode.normalized_session_id(value)
     return normalized_session_id(value)
 
 

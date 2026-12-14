@@ -174,12 +174,12 @@ test("server-renders the complete project landing page", async () => {
   assert.doesNotMatch(html, /c3f7…|1000…|2000…|3000…/);
   assert.match(html, /history continued · ready to resume/);
   assert.doesNotMatch(html, /<video/);
-  for (const agent of ["Claude", "Codex", "Pi", "Oh My Pi", "OpenCode", "Copilot", "Antigravity", "Mistral Vibe", "Muse Code", "Qwen Code", "Kimi Code", "Grok", "Kilo Code", "OpenHands", "Hermes Agent", "MastraCode", "Devin", "Cursor[*]"]) {
+  for (const agent of ["Claude", "Codex", "Pi", "Oh My Pi", "OpenCode", "Copilot", "Antigravity", "Mistral Vibe", "Muse Code", "Qwen Code", "Kimi Code", "Grok", "Kilo Code", "OpenHands", "Hermes Agent", "MastraCode", "Devin", "ZCode", "Cursor[*]"]) {
     assert.match(html, new RegExp(agent));
   }
   assert.doesNotMatch(html, /OpenCode sessions indexed|Project validation stats/);
   assert.match(html, /logo-mark\.svg/);
-  assert.match(html, /All 324 source → target routes are available/);
+  assert.match(html, /All 361 source → target routes are available/);
   for (const icon of ["claude-code", "codex", "pi", "oh-my-pi", "opencode", "copilot", "antigravity", "mistral-vibe", "muse", "qwen-code", "kimi-code", "grok", "kilo-code", "openhands", "cursor"]) {
     assert.match(html, new RegExp(`session-migrate\\.github\\.io/agents/${icon}\\.svg`));
   }

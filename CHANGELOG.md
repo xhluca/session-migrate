@@ -6,6 +6,27 @@ here. Native format compatibility is documented separately in
 
 ## Unreleased
 
+- Add ZCode 0.18.4, Z.ai's OpenCode-derived coding CLI, as a readable and
+  writable native session format with one shared `~/.zcode/cli/db/db.sqlite`
+  store per home (`ZCODE_HOME` relocates it) and a desktop task index at
+  `~/.zcode/v2/tasks-index.sqlite`.
+- Expand the symmetric matrix from 324 to 361 ordered routes. Preserve ordered
+  messages, linked tools/results, supported images, and compaction summaries
+  while reporting model-only messages, step parts, private reasoning, and
+  tool-result images as counted omissions.
+- Discover ZCode sessions by native ID and bounded title through its shared
+  database inventory, with `ZCODE_HOME`/default automatic roots, repeatable
+  `--zcode-root` registration, project-local discovery, and incremental
+  per-identity fingerprints.
+- Install each generated `session-migrate.zcode.v1` bundle into the
+  already-initialized session database and task index without overwriting any
+  existing identity: collisions are refused first, the task row is upserted
+  with the official restore plugin's conflict handling, user images are
+  published under `cli/artifacts`, and partial writes are compensated.
+- Support same-format portable rewrites into new `sess_<uuid>` identities and
+  add regression coverage for bundle round trips, collisions, dry runs,
+  compensation, schema drift, and bounded-history limits.
+
 ## 0.13.0 - 2026-11-16
 
 - Support the exact Linux x86_64 Antigravity CLI 1.4.12 build while retaining

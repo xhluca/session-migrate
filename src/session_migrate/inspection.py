@@ -23,6 +23,7 @@ from session_migrate.formats import (
     openhands,
     qwen,
     vibe,
+    zcode,
 )
 from session_migrate.jsonl import (
     DEFAULT_MAX_TOTAL_BYTES,
@@ -150,6 +151,8 @@ def inspect_session(path: Path, *, source_format: AgentFormat | None = None) -> 
         return _inspect_portable_database(mastracode.parse_session(path))
     if source_format == AgentFormat.DEVIN:
         return _inspect_portable_database(devin.parse_session(path))
+    if source_format == AgentFormat.ZCODE:
+        return _inspect_portable_database(zcode.parse_session(path))
     if source_format is None and _has_sqlite_header(path):
         detected = _detect_sqlite_path(path)
         if detected == AgentFormat.ANTIGRAVITY:
@@ -160,6 +163,8 @@ def inspect_session(path: Path, *, source_format: AgentFormat | None = None) -> 
             parsed = hermes.parse_session(path)
         elif detected == AgentFormat.MASTRACODE:
             parsed = mastracode.parse_session(path)
+        elif detected == AgentFormat.ZCODE:
+            parsed = zcode.parse_session(path)
         else:
             parsed = devin.parse_session(path)
         return _inspect_portable_database(parsed)
@@ -529,6 +534,7 @@ def _detect_sqlite_path(path: Path) -> AgentFormat:
         (AgentFormat.HERMES, lambda: hermes.list_sessions(path)),
         (AgentFormat.MASTRACODE, lambda: mastracode.list_sessions(path)),
         (AgentFormat.DEVIN, lambda: devin.list_sessions(path)),
+        (AgentFormat.ZCODE, lambda: zcode.list_sessions(path)),
     )
     matches: list[AgentFormat] = []
     for agent_format, probe in probes:

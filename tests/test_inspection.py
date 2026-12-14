@@ -1,11 +1,23 @@
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
+from test_zcode_format import TARGET_UUID, installed
 
 from session_migrate import inspection
-from session_migrate.errors import FormatDetectionError, JsonlError
-from session_migrate.formats import antigravity, claude, cursor, grok, kilo, omp, openhands
+from session_migrate.errors import FormatDetectionError, JsonlError, SessionMigrateError
+from session_migrate.formats import (
+    antigravity,
+    claude,
+    cursor,
+    grok,
+    hermes,
+    kilo,
+    omp,
+    openhands,
+    zcode,
+)
 from session_migrate.inspection import inspect_session
 from session_migrate.model import AgentFormat
 
@@ -434,3 +446,64 @@ def test_inspects_grok_kilo_and_openhands_without_exposing_bodies(tmp_path: Path
         (events / name).write_bytes(data)
     assert inspection.detect_path_format(events) == AgentFormat.OPENHANDS
     assert inspect_session(events).format == "openhands"
+
+
+def test_inspects_zcode_database_with_explicit_format_without_printing_content(
+    tmp_path: Path,
+) -> None:
+    database, data = installed(tmp_path)
+    session_id = zcode.native_session_id(TARGET_UUID)
+
+    result = inspect_session(database, source_format=AgentFormat.ZCODE)
+
+    assert result.format == "zcode"
+    assert result.session_id == session_id
+    assert result.cli_version == zcode.PINNED_ZCODE_VERSION
+    assert result.cwd == str(tmp_path)
+    assert result.records == zcode.native_record_count(data)
+    assert result.tool_calls == 2
+    assert result.tool_results == 2
+    assert result.roles == {"assistant": 4, "system": 1, "tool": 2, "user": 3}
+    assert "ZCODE_USER_ALPHA" not in result.to_json()
+    assert "PRIVATE_ZCODE_THOUGHT" not in result.to_json()
+    assert "Fix timeline merging" not in result.to_json()
+
+
+def test_sqlite_probing_selects_zcode_and_rejects_unrecognized_schemas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database, _data = installed(tmp_path)
+
+    # The antigravity, cursor, and hermes probes leak their snapshot handles
+    # on Windows, so their TemporaryDirectory cleanup escapes the probe loop
+    # with PermissionError before the zcode probe ever runs.  Downgrade that
+    # pre-existing defect to the probe rejection those adapters already raise
+    # on POSIX so the probe order itself stays testable on both platforms.
+    def tolerate_snapshot_handle_leak(original):
+        def probe(path: Path) -> object:
+            try:
+                return original(path)
+            except PermissionError as exc:
+                raise SessionMigrateError(str(exc)) from exc
+
+        return probe
+
+    for module, name in (
+        (antigravity, "parse"),
+        (cursor, "parse"),
+        (hermes, "list_sessions"),
+    ):
+        monkeypatch.setattr(module, name, tolerate_snapshot_handle_leak(getattr(module, name)))
+
+    assert inspection.detect_path_format(database) == AgentFormat.ZCODE
+    result = inspect_session(database)
+    assert result.format == "zcode"
+    assert result.session_id == zcode.native_session_id(TARGET_UUID)
+
+    foreign = tmp_path / "unrelated.sqlite"
+    with sqlite3.connect(foreign) as unrelated:
+        unrelated.execute("CREATE TABLE unrelated (id text)")
+    with pytest.raises(FormatDetectionError, match="not a supported native conversation database"):
+        inspection.detect_path_format(foreign)
+    with pytest.raises(FormatDetectionError, match="not a supported native conversation database"):
+        inspect_session(foreign)

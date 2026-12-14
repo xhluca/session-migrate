@@ -43,6 +43,7 @@ pytest and Ruff are development dependencies locked by `uv.lock`.
 | `src/session_migrate/formats/hermes.py` | Hermes Agent 0.20.6 shared-state adapter |
 | `src/session_migrate/formats/mastracode.py` | MastraCode 0.37.1 LibSQL adapter |
 | `src/session_migrate/formats/devin.py` | Devin CLI 3000.6.7 active-forest adapter |
+| `src/session_migrate/formats/zcode.py` | ZCode 0.18.4 shared-SQLite adapter |
 | `src/session_migrate/formats/common.py` | Shared timestamps, text, and image validation |
 | `src/session_migrate/conversion.py` | Mapping orchestration, manifests, and installation |
 | `tests/fixtures/` | Synthetic, credential-free pinned-version transcripts |
@@ -147,7 +148,7 @@ The Pi-specific harness may translate the current Codex OAuth record only into
 a disposable, mode-`0600` isolated Pi auth file, never a normal Pi home. Never
 log credentials or make credential transfer part of the migrator itself.
 
-The source-matrix gate is symmetric: every readable source exercises all eighteen
+The source-matrix gate is symmetric: every readable source exercises all nineteen
 targets, including same-format portable rewrites. Cursor comparisons project
 only ordered text and independently verify every loss counter. Antigravity and
 Cursor require their exact clean-room native oracles; Cursor remains labeled

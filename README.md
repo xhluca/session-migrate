@@ -25,8 +25,8 @@
   <strong>Muse Code</strong>, <strong>Qwen Code</strong>, and
   <strong>Kimi Code</strong>, <strong>Grok</strong>,
   <strong>Kilo Code</strong>, <strong>OpenHands</strong>,
-  <strong>Hermes Agent</strong>, <strong>MastraCode</strong>, and
-  <strong>Devin</strong>.
+  <strong>Hermes Agent</strong>, <strong>MastraCode</strong>,
+  <strong>Devin</strong>, and <strong>ZCode</strong>.
 </p>
 
 ## Install
@@ -122,11 +122,12 @@ The linked procedure is sandbox-tested with both Claude Code and Codex. See the
     <td align="center"><a href="https://github.com/NousResearch/hermes-agent"><img src="https://session-migrate.github.io/agents/hermes-agent.png" width="64" height="64" alt="Hermes Agent logo"><br><strong>Hermes Agent</strong></a></td>
     <td align="center"><a href="https://github.com/mastra-ai/mastra/tree/main/mastracode"><img src="https://session-migrate.github.io/agents/mastracode.svg" width="64" height="64" alt="MastraCode logo"><br><strong>MastraCode</strong></a></td>
     <td align="center"><a href="https://github.com/CognitionAI/devin-cli"><img src="https://session-migrate.github.io/agents/devin.png" width="64" height="64" alt="Devin logo"><br><strong>Devin</strong></a></td>
+    <td align="center"><a href="https://github.com/zai-org/ZCode"><strong>ZCode</strong></a></td>
     <td align="center"><a href="https://cursor.com/cli"><img src="https://session-migrate.github.io/agents/cursor.svg" width="64" height="64" alt="Cursor logo"><br><strong>Cursor*</strong></a></td>
   </tr>
 </table>
 
-Every listed format can be a source or target: 324 ordered routes, including
+Every listed format can be a source or target: 361 ordered routes, including
 same-format portable rewrites. Cursor deliberately transfers only ordered
 user/assistant text and is pinned to one exact Linux build; it is not a
 vendor-supported import API. Same-format migration creates a new independent
@@ -171,7 +172,7 @@ resumable native session.
 - [Compatibility details](https://github.com/xhluca/session-migrate/blob/main/docs/format-compatibility.md)
 - [Troubleshooting](https://github.com/xhluca/session-migrate/blob/main/docs/troubleshooting.md)
 - [Format research and validation](https://github.com/xhluca/session-migrate/blob/main/docs/validation-report.md)
-- [Native-source 18×18 test evidence](https://github.com/xhluca/session-migrate/blob/main/docs/native-corpus-validation.md)
+- [Native-source 19×19 test evidence](https://github.com/xhluca/session-migrate/blob/main/docs/native-corpus-validation.md)
 - [Credential-free exact-client CI](https://github.com/xhluca/session-migrate/blob/main/docs/credential-free-native-testing.md)
 - [Data handling and architecture](https://github.com/xhluca/session-migrate/blob/main/docs/architecture.md)
 - [Antigravity format](https://github.com/xhluca/session-migrate/blob/main/docs/antigravity-format.md)
@@ -184,6 +185,7 @@ resumable native session.
 - [Hermes Agent format](https://github.com/xhluca/session-migrate/blob/main/docs/hermes-format.md)
 - [MastraCode format](https://github.com/xhluca/session-migrate/blob/main/docs/mastracode-format.md)
 - [Devin CLI format](https://github.com/xhluca/session-migrate/blob/main/docs/devin-format.md)
+- [ZCode format](https://github.com/xhluca/session-migrate/blob/main/docs/zcode-format.md)
 
 The Antigravity and Cursor adapters are clean-room, unofficial, and
 version-pinned. Their independently observed formats are published separately:

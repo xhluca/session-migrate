@@ -143,6 +143,7 @@ def test_source_and_target_enums_are_deliberately_separate() -> None:
         AgentFormat.HERMES,
         AgentFormat.MASTRACODE,
         AgentFormat.DEVIN,
+        AgentFormat.ZCODE,
     )
     assert set(TargetFormat) == {
         TargetFormat.CLAUDE,
@@ -163,6 +164,7 @@ def test_source_and_target_enums_are_deliberately_separate() -> None:
         TargetFormat.HERMES,
         TargetFormat.MASTRACODE,
         TargetFormat.DEVIN,
+        TargetFormat.ZCODE,
     }
 
 

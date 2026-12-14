@@ -32,6 +32,7 @@ from session_migrate.conversion import (
     install_opencode_artifact,
     install_openhands_artifact,
     install_vibe_artifact,
+    install_zcode_artifact,
     kilo_manifest_path,
     load_devin_session,
     load_hermes_session,
@@ -39,6 +40,7 @@ from session_migrate.conversion import (
     load_mastracode_session,
     load_opencode_session,
     load_session,
+    load_zcode_session,
     opencode_manifest_path,
     shared_database_manifest_path,
     target_import_paths,
@@ -54,11 +56,13 @@ _SHARED_DATABASE_SOURCES = {
     AgentFormat.HERMES,
     AgentFormat.MASTRACODE,
     AgentFormat.DEVIN,
+    AgentFormat.ZCODE,
 }
 _SHARED_DATABASE_TARGETS = {
     TargetFormat.HERMES,
     TargetFormat.MASTRACODE,
     TargetFormat.DEVIN,
+    TargetFormat.ZCODE,
 }
 
 
@@ -317,6 +321,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         help="register and scan an additional Devin CLI data home (repeatable)",
+    )
+    refresh_parser.add_argument(
+        "--zcode-root",
+        type=_expanded_path,
+        action="append",
+        default=[],
+        help="register and scan an additional ZCode data home (repeatable)",
     )
     refresh_parser.add_argument(
         "--discover-under",
@@ -688,6 +699,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     target_home=home,
                     dry_run=dry_run,
                 )
+            elif target_format == TargetFormat.ZCODE and args.command != "convert":
+                install_zcode_artifact(
+                    artifact,
+                    target_home=home,
+                    dry_run=dry_run,
+                )
             elif not dry_run:
                 write_artifact(
                     artifact,
@@ -737,6 +754,8 @@ def _load_shared_database_source(
         return load_mastracode_session(session_id, source_home=source_home)
     if source_format == AgentFormat.DEVIN:
         return load_devin_session(session_id, source_home=source_home)
+    if source_format == AgentFormat.ZCODE:
+        return load_zcode_session(session_id, source_home=source_home)
     raise SessionMigrateError("source is not a supported shared-database format")
 
 
@@ -839,6 +858,7 @@ def _run_catalog(args: argparse.Namespace) -> int:
                 hermes_roots=args.hermes_root,
                 mastracode_roots=args.mastracode_root,
                 devin_roots=args.devin_root,
+                zcode_roots=args.zcode_root,
                 discover_under=args.discover_under,
                 include_auto=not args.no_auto_roots,
                 validate=args.validate,

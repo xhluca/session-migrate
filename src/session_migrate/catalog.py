@@ -33,6 +33,7 @@ from session_migrate.formats import (
     omp,
     openhands,
     vibe,
+    zcode,
 )
 from session_migrate.formats import cursor as cursor_format
 from session_migrate.jsonl import (
@@ -302,6 +303,11 @@ def auto_roots(
             _absolute(devin.data_root(user_home, environ=values)),
             "environment" if values.get("XDG_DATA_HOME") else "default",
         ),
+        (
+            AgentFormat.ZCODE,
+            _absolute(zcode.data_home(user_home, environ=values)),
+            "environment" if values.get("ZCODE_HOME") else "default",
+        ),
     ]
     configured = (
         (AgentFormat.CLAUDE, values.get("CLAUDE_CONFIG_DIR")),
@@ -466,6 +472,11 @@ def discover_roots(search_paths: Sequence[Path]) -> list[tuple[AgentFormat, Path
                     and (current_path / devin.DEVIN_DATABASE_FILENAME).is_file()
                 ):
                     candidates.append((AgentFormat.DEVIN, current_path))
+                if (
+                    current_path.name == ".zcode"
+                    and (current_path / "cli" / "db" / zcode.ZCODE_DATABASE_FILENAME).is_file()
+                ):
+                    candidates.append((AgentFormat.ZCODE, current_path))
                 if current_path.name == "kilo" and (current_path / "kilo.db").is_file():
                     candidates.append((AgentFormat.KILO, current_path))
                 for agent_format, path in candidates:
@@ -898,6 +909,7 @@ class Catalog:
             AgentFormat.HERMES,
             AgentFormat.MASTRACODE,
             AgentFormat.DEVIN,
+            AgentFormat.ZCODE,
         }:
             raise SessionMigrateError("catalog root format is unsupported")
         normalized = str(_absolute(path))
@@ -957,6 +969,7 @@ class Catalog:
         hermes_roots: Sequence[Path] = (),
         mastracode_roots: Sequence[Path] = (),
         devin_roots: Sequence[Path] = (),
+        zcode_roots: Sequence[Path] = (),
         discover_under: Sequence[Path] = (),
         include_auto: bool = True,
         validate: bool = False,
@@ -1003,6 +1016,8 @@ class Catalog:
             self.add_root(AgentFormat.MASTRACODE, path)
         for path in devin_roots:
             self.add_root(AgentFormat.DEVIN, path)
+        for path in zcode_roots:
+            self.add_root(AgentFormat.ZCODE, path)
         for agent_format, path, source in discover_roots(discover_under):
             self.add_root(agent_format, path, source=source)
 
@@ -1085,6 +1100,15 @@ class Catalog:
                 database=database,
                 inventory=devin.list_sessions,
                 loader=lambda path, session_id: devin.parse_session(path, session_id),
+                validate=validate,
+            )
+        if root.format == AgentFormat.ZCODE.value:
+            database = zcode.database_path(Path(root.path))
+            return self._refresh_central_database_root(
+                root,
+                database=database,
+                inventory=zcode.list_sessions,
+                loader=lambda path, session_id: zcode.parse_session(path, session_id),
                 validate=validate,
             )
         counts = {
@@ -1880,6 +1904,7 @@ class Catalog:
                 AgentFormat.HERMES,
                 AgentFormat.MASTRACODE,
                 AgentFormat.DEVIN,
+                AgentFormat.ZCODE,
             }
             else Path(entry.path or "")
         )

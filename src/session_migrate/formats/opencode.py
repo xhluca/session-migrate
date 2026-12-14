@@ -19,18 +19,29 @@ from typing import Any
 
 from session_migrate.errors import SessionMigrateError
 from session_migrate.formats import opencode_v2
-from session_migrate.formats.common import portable_data_image, string, valid_rfc3339
+from session_migrate.formats.common import (
+    portable_data_image,
+    portable_document,
+    string,
+    valid_rfc3339,
+)
 from session_migrate.jsonl import file_sha256
 from session_migrate.model import AgentFormat, Event, EventKind, Provenance, Role, Session
 
 PINNED_OPENCODE_VERSION = "1.17.20"
 OPENCODE_NATIVE_IMPORT_SUPPORTED = True
 OPENCODE_IMPORT_MEDIA_TYPES = {"image/gif", "image/jpeg", "image/png", "image/webp"}
+OPENCODE_DOCUMENT_MEDIA_TYPES = {"text/plain"}
 MAX_NATIVE_BYTES = 256 * 1024 * 1024
 MAX_NATIVE_MESSAGES = 1_000_000
 MAX_NATIVE_PARTS = 4_000_000
+MAX_DOCUMENT_BYTES = 1024 * 1024
+# Base64 expands by 4/3 and pads up to two characters.
+MAX_DOCUMENT_BASE64_CHARS = MAX_DOCUMENT_BYTES * 4 // 3 + 4
+MAX_DOCUMENT_NAME_CHARS = 255
 MAX_JSON_DEPTH = 128
 _NATIVE_RECORD_ID = re.compile(r"(?:msg|prt)_[0-9a-f]{12}[0-9A-Za-z]{14}")
+_DOCUMENT_BASE64 = re.compile(r"[A-Za-z0-9+/]*={0,2}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +403,17 @@ def serialize(
                 queue_part(event, Role.USER, part)
             continue
 
+        if (
+            event.kind == EventKind.CONTEXT
+            and event.payload.get("block_type") == "document"
+            and event.role == Role.USER
+        ):
+            part = _document_part(event.payload, dropped, "context:document")
+            if part:
+                portable_boundary += 1
+                queue_part(event, Role.USER, part)
+            continue
+
         if event.kind == EventKind.COMPACTION and event.text:
             portable_boundary += 1
             flush_message()
@@ -437,7 +459,12 @@ def serialize(
         "messages": messages,
     }
     if native_v2_target:
-        export_data = opencode_v2.from_legacy(export_data, dropped, tool_content=v2_tool_content)
+        export_data = opencode_v2.from_legacy(
+            export_data,
+            dropped,
+            tool_content=v2_tool_content,
+            model={"id": target_model, "providerID": provider_id},
+        )
     data = (json.dumps(export_data, ensure_ascii=False, indent=2) + "\n").encode()
     return data, dict(sorted(dropped.items()))
 
@@ -1212,6 +1239,8 @@ def _validate_file_part(part: dict[str, Any], session_id: str, message_id: str) 
         _invalid_part("file")
     if part.get("filename") is not None and not isinstance(part.get("filename"), str):
         _invalid_part("file")
+    if _is_inline_document_part(part):
+        _validate_document_file_part(part)
     source = part.get("source")
     if source is None:
         return
@@ -1244,6 +1273,34 @@ def _validate_file_part(part: dict[str, Any], session_id: str, message_id: str) 
         or not isinstance(text.get("value"), str)
         or not _is_finite_number(text.get("start"))
         or not _is_finite_number(text.get("end"))
+    ):
+        _invalid_part("file")
+
+
+def _is_inline_document_part(part: dict[str, Any]) -> bool:
+    """Recognize the one inline named document shape this writer emits."""
+
+    mime = string(part.get("mime"))
+    url = string(part.get("url"))
+    return (
+        mime in OPENCODE_DOCUMENT_MEDIA_TYPES
+        and part.get("filename") is not None
+        and url is not None
+        and url.startswith(f"data:{mime};base64,")
+    )
+
+
+def _validate_document_file_part(part: dict[str, Any]) -> None:
+    url = string(part.get("url")) or ""
+    encoded = url.split(";base64,", 1)[1]
+    name = string(part.get("filename"))
+    if (
+        not name
+        or len(name) > MAX_DOCUMENT_NAME_CHARS
+        or "\x00" in name
+        or len(encoded) > MAX_DOCUMENT_BASE64_CHARS
+        or len(encoded) % 4
+        or not _DOCUMENT_BASE64.fullmatch(encoded)
     ):
         _invalid_part("file")
 
@@ -1527,6 +1584,36 @@ def _file_part(value: Any, dropped: Counter[str], omission_key: str) -> dict[str
         dropped[omission_key] += 1
         return None
     return {"type": "file", "mime": mime_type, "url": image_url}
+
+
+def _document_part(
+    payload: dict[str, Any], dropped: Counter[str], omission_key: str
+) -> dict[str, Any] | None:
+    """Encode a portable document block as one inline, named file part.
+
+    OpenCode 1.17.20 keeps user attachments as ``file`` parts; the 2.0 transfer
+    schema lifts this exact part into the user message's ``files[]`` entry with
+    a name, mime, base64 data, and an inline source.
+    """
+
+    document = portable_document(payload)
+    if document is None:
+        dropped[omission_key] += 1
+        return None
+    name, mime_type, data = document
+    if (
+        len(name) > MAX_DOCUMENT_NAME_CHARS
+        or "\x00" in name
+        or len(data) > MAX_DOCUMENT_BASE64_CHARS
+    ):
+        dropped[omission_key] += 1
+        return None
+    return {
+        "type": "file",
+        "mime": mime_type,
+        "url": f"data:{mime_type};base64,{data}",
+        "filename": name,
+    }
 
 
 def _data_url_mime(value: str) -> str | None:

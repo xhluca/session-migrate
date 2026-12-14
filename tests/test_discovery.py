@@ -1,9 +1,12 @@
 from pathlib import Path
 
 import pytest
+from test_zcode_format import OTHER_ID, TARGET_UUID, create_store, installed
 
+from session_migrate.catalog import discover_roots
 from session_migrate.discovery import locate_session, normalized_source_id
 from session_migrate.errors import SessionMigrateError
+from session_migrate.formats import zcode
 from session_migrate.formats.claude import project_directory_name
 from session_migrate.formats.cursor import workspace_key
 from session_migrate.formats.grok import encode_cwd
@@ -161,3 +164,33 @@ def test_locates_grok_and_openhands_directory_sessions_and_normalizes_kilo(
     assert normalized_source_id(AgentFormat.KILO, native_id) == native_id
     with pytest.raises(SessionMigrateError, match="Kilo session ID is invalid"):
         normalized_source_id(AgentFormat.KILO, "../not-an-id")
+
+
+def test_locates_zcode_session_in_shared_database_and_rejects_cwd(tmp_path: Path) -> None:
+    database, _ = installed(tmp_path)
+    home = zcode.home_root(database)
+    native_id = zcode.native_session_id(TARGET_UUID)
+
+    assert locate_session(AgentFormat.ZCODE, native_id, home) == database
+    assert locate_session(AgentFormat.ZCODE, TARGET_UUID, home) == database
+
+    with pytest.raises(SessionMigrateError, match="does not apply to ZCode"):
+        locate_session(AgentFormat.ZCODE, native_id, home, cwd=tmp_path)
+    with pytest.raises(SessionMigrateError, match="no zcode session found"):
+        locate_session(AgentFormat.ZCODE, OTHER_ID, home)
+    with pytest.raises(SessionMigrateError, match="sess_<uuid>"):
+        normalized_source_id(AgentFormat.ZCODE, "../not-an-id")
+
+
+def test_discover_under_finds_zcode_homes_with_the_pinned_store_marker(
+    tmp_path: Path,
+) -> None:
+    boundary = tmp_path / "workspace"
+    zcode_home = create_store(boundary / ".zcode")
+    create_store(tmp_path / "outside" / ".zcode")
+    (boundary / "markerless" / ".zcode").mkdir(parents=True)
+
+    found = discover_roots((boundary,))
+    assert {(agent_format.value, path, source) for agent_format, path, source in found} == {
+        ("zcode", zcode_home, "discovered")
+    }

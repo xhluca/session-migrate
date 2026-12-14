@@ -23,10 +23,10 @@ session-migrate catalog show CATALOG_ID [--include-paths] [--json]
 
 ```text
 claude  codex  pi  omp  opencode  copilot  antigravity  cursor
-vibe  muse  qwen  kimi  grok  kilo  openhands  hermes  mastracode  devin
+vibe  muse  qwen  kimi  grok  kilo  openhands  hermes  mastracode  devin  zcode
 ```
 
-All eighteen formats are readable and writable. Cursor is an experimental,
+All nineteen formats are readable and writable. Cursor is an experimental,
 text-only adapter pinned to one exact Cursor Agent build. Same-format migration
 is supported as a portable rewrite into a new independent session.
 
@@ -67,7 +67,7 @@ native agent home and never invokes a target CLI. For OpenCode and Kilo Code it
 writes an official import bundle; for Antigravity and Cursor it writes a
 complete SQLite database. Multi-file targets such as Vibe, Kimi, Grok, and
 OpenHands use a validation bundle that `import` publishes into their complete
-native layout. Hermes and Devin use bounded transaction bundles for their
+native layout. Hermes, Devin, and ZCode use bounded transaction bundles for their
 shared databases; MastraCode uses a valid one-thread LibSQL database artifact.
 
 ## `import`
@@ -91,7 +91,9 @@ hashes. Muse and Qwen install one native JSONL. Kimi, Grok, and OpenHands
 publish their validated multi-file native sessions together. Hermes delegates
 the final transaction to the exact pinned `SessionDB.import_sessions` API;
 MastraCode and Devin merge one validated identity transactionally into their
-shared stores.
+shared stores. ZCode requires both of its databases to already exist, refuses
+every existing-identity collision, upserts the desktop task-index row, inserts
+the session rows and artifacts, and compensates partial writes on failure.
 
 ## `transfer`
 
@@ -115,8 +117,8 @@ smigrate transfer fix-timeline-merging --from devin --to claude
 
 Claude, Pi, OMP, Cursor, Vibe, Qwen, Kimi, and Grok can use `--source-cwd` to
 select a workspace-specific store. OpenCode and Kilo are virtual: the supported
-official CLI exports the requested ID. Hermes, MastraCode, and Devin are also
-virtual catalog sources, but their selected native ID is parsed directly from
+official CLI exports the requested ID. Hermes, MastraCode, Devin, and ZCode are
+also virtual catalog sources, but their selected native ID is parsed directly from
 the agent's shared database. All other sources are read from their native files.
 
 Catalog transfer avoids ambiguous paths and duplicate UUIDs:
@@ -148,7 +150,7 @@ default. Every other source requires an explicit target.
 | `--target-cli-version VERSION` | Select legacy or 2.0 transfer schema for OpenCode; change metadata only for other targets |
 | `--target-cli PATH` | Supported OpenCode or pinned Kilo, Antigravity, Cursor, or Hermes executable/source for native import |
 | `--model-provider ID` | Codex, Pi, OMP, OpenCode, or Muse target provider |
-| `--model ID` | Target model label for formats that persist one, including Grok, Kilo, and OpenHands |
+| `--model ID` | Target model label for formats that persist one, including Grok, Kilo, OpenHands, and ZCode |
 | `--home PATH` | Target native home, except OpenCode and Kilo |
 | `--dry-run` | Validate and collision-check without installing migrator artifacts |
 
@@ -186,6 +188,7 @@ pinned versions.
 | Hermes Agent | `$HERMES_HOME`, otherwise `~/.hermes` |
 | MastraCode | `$MASTRA_DB_PATH`; otherwise `$MASTRA_APP_DATA_DIR/mastra.db` or the platform data directory |
 | Devin CLI | `$XDG_DATA_HOME/devin/cli`, otherwise `~/.local/share/devin/cli` on Linux |
+| ZCode | `$ZCODE_HOME`, otherwise `~/.zcode` |
 
 Explicit `--home` or `--source-home` wins where supported. All CLI path options
 expand `~` consistently.
@@ -218,7 +221,7 @@ Additional roots are repeatable:
 --grok-root PATH         --kilo-root PATH
 --openhands-root PATH
 --hermes-root PATH       --mastracode-root PATH
---devin-root PATH
+--devin-root PATH        --zcode-root PATH
 ```
 
 `--discover-under` is bounded to the supplied directory, never follows

@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 from session_migrate.errors import SessionMigrateError
+from session_migrate.formats.common import PORTABLE_DOCUMENT_MEDIA_TYPES
 
 _VERSION = re.compile(r"(?:opencode v)?(2\.0\.\d+(?:[-+][0-9A-Za-z.-]+)?)")
 VALIDATED_VERSION = "2.0.23"
@@ -27,11 +28,30 @@ def is_bundle(value: dict[str, Any]) -> bool:
     return isinstance(value.get("info"), dict) and "location" in value["info"]
 
 
+def _is_inline_document(attachment: dict[str, Any]) -> bool:
+    """Recognize the bounded inline document attachment shape."""
+
+    source = attachment.get("source")
+    return (
+        attachment.get("mime") in PORTABLE_DOCUMENT_MEDIA_TYPES
+        and isinstance(source, dict)
+        and source.get("type") == "inline"
+    )
+
+
 def _file(part: dict[str, Any]) -> dict[str, Any]:
     uri = part["url"]
     if not uri.startswith("data:") or ";base64," not in uri:
         raise SessionMigrateError("OpenCode v2 inline images must have a base64 data URI")
-    return {"data": uri.split(";base64,", 1)[1], "mime": part["mime"], "source": {"type": "inline"}}
+    attachment: dict[str, Any] = {
+        "mime": part["mime"],
+        "data": uri.split(";base64,", 1)[1],
+        "source": {"type": "inline"},
+    }
+    filename = part.get("filename")
+    if isinstance(filename, str) and filename:
+        attachment = {"name": filename, **attachment}
+    return attachment
 
 
 def from_legacy(
@@ -39,9 +59,13 @@ def from_legacy(
     dropped: Any,
     *,
     tool_content: dict[str, list[dict[str, Any]]] | None = None,
+    model: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     old = bundle["info"]
-    ref: dict[str, Any] = {}
+    # A bundle with no portable messages still needs a session model reference,
+    # and only the caller's explicit target model describes it.  Message models
+    # below override this initial value whenever they exist.
+    ref: dict[str, Any] = dict(model) if model is not None else {}
     messages: list[dict[str, Any]] = []
     compact: set[str] = set()
     for message in bundle["messages"]:
@@ -537,6 +561,8 @@ def to_legacy(bundle: dict[str, Any]) -> dict[str, Any]:
 def _validate_native(bundle: dict[str, Any]) -> None:
     """Check portable v2 invariants before projection can erase native fields."""
     from session_migrate.formats.opencode import (
+        MAX_DOCUMENT_BASE64_CHARS,
+        MAX_DOCUMENT_NAME_CHARS,
         MAX_NATIVE_MESSAGES,
         MAX_NATIVE_PARTS,
         _is_finite_number,
@@ -705,6 +731,19 @@ def _validate_native(bundle: dict[str, Any]) -> None:
                 if not isinstance(attachment, dict):
                     raise SessionMigrateError("OpenCode v2 has invalid file attachment")
                 strings(attachment, ("data", "mime"), ("name", "description"))
+                if _is_inline_document(attachment) and (
+                    len(attachment["data"]) > MAX_DOCUMENT_BASE64_CHARS
+                    or (
+                        "name" in attachment
+                        and (
+                            not attachment["name"]
+                            or len(attachment["name"]) > MAX_DOCUMENT_NAME_CHARS
+                        )
+                    )
+                ):
+                    raise SessionMigrateError(
+                        "OpenCode v2 file attachment exceeds the safety limit"
+                    )
                 if "mention" in attachment:
                     mention(attachment["mention"])
                 source = attachment.get("source") if isinstance(attachment, dict) else None

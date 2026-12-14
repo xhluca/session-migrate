@@ -39,6 +39,7 @@ from session_migrate.formats import (
     pi,
     qwen,
     vibe,
+    zcode,
 )
 from session_migrate.formats.common import valid_rfc3339
 from session_migrate.inspection import detect_path_format
@@ -154,6 +155,10 @@ def load_session(path: Path, source_format: AgentFormat | None = None) -> Sessio
         return mastracode.parse_session(path)
     if source_format == AgentFormat.DEVIN:
         return devin.parse_session(path)
+    if source_format == AgentFormat.ZCODE:
+        # ZCode's shared database runs live under WAL; its adapter reads one
+        # transactionally consistent backup snapshot instead of a file stat.
+        return zcode.parse_session(path)
     before = file_snapshot(path)
     if source_format == AgentFormat.CLAUDE:
         session = claude.parse(path)
@@ -275,6 +280,14 @@ def load_devin_session(session_id: str, *, source_home: Path) -> Session:
     return replace(session, source_path=Path(f"devin:{native_id}"))
 
 
+def load_zcode_session(session_id: str, *, source_home: Path) -> Session:
+    """Load one ``sess_<uuid>``-addressed session from ZCode's shared database."""
+
+    native_id = zcode.normalized_session_id(session_id)
+    session = zcode.parse_session(zcode.database_path(source_home), native_id)
+    return replace(session, source_path=Path(f"zcode:{native_id}"))
+
+
 def convert_session(session: Session, options: ConversionOptions) -> ConversionArtifact:
     target_format = TargetFormat(options.target_format.value)
     same_format_rewrite = session.source_format.value == target_format.value
@@ -287,6 +300,8 @@ def convert_session(session: Session, options: ConversionOptions) -> ConversionA
         target_id = kimi.native_session_id(portable_id)
     elif target_format == TargetFormat.HERMES:
         target_id = hermes.native_session_id(portable_id, timestamp)
+    elif target_format == TargetFormat.ZCODE:
+        target_id = zcode.native_session_id(portable_id)
     else:
         target_id = portable_id
     warnings: list[dict[str, Any]] = []
@@ -501,6 +516,17 @@ def convert_session(session: Session, options: ConversionOptions) -> ConversionA
             timestamp=timestamp,
             title=session.title,
         )
+    elif target_format == TargetFormat.ZCODE:
+        target_version = options.target_cli_version or zcode.PINNED_ZCODE_VERSION
+        native_bytes, dropped = zcode.serialize(
+            session,
+            session_id=target_id,
+            cwd=target_cwd,
+            cli_version=target_version,
+            model=options.model,
+            timestamp=timestamp,
+            title=session.title,
+        )
     elif target_format == TargetFormat.KILO:
         target_version = options.target_cli_version or kilo.PINNED_KILO_VERSION
         native_bytes, dropped = kilo.serialize(
@@ -604,6 +630,7 @@ def convert_session(session: Session, options: ConversionOptions) -> ConversionA
             AgentFormat.HERMES: hermes.PINNED_HERMES_VERSION,
             AgentFormat.MASTRACODE: mastracode.PINNED_MASTRACODE_VERSION,
             AgentFormat.DEVIN: devin.PINNED_DEVIN_VERSION,
+            AgentFormat.ZCODE: zcode.PINNED_ZCODE_VERSION,
         }[session.source_format]
         if session.source_format == AgentFormat.OPENCODE and opencode.is_v2(session.cli_version):
             pinned_source = opencode_v2.VALIDATED_VERSION
@@ -727,6 +754,8 @@ def default_target_home(target_format: TargetFormat | AgentFormat) -> Path:
         return mastracode.database_path(Path.home()).parent
     if target_format.value == TargetFormat.DEVIN.value:
         return devin.data_root()
+    if target_format.value == TargetFormat.ZCODE.value:
+        return zcode.data_home()
     raise SessionMigrateError(f"{target_format.value} does not expose a filesystem target home")
 
 
@@ -773,6 +802,7 @@ def shared_database_manifest_path(
         TargetFormat.HERMES,
         TargetFormat.MASTRACODE,
         TargetFormat.DEVIN,
+        TargetFormat.ZCODE,
     }:
         raise SessionMigrateError("shared database manifest requires a database-backed target")
     root = _absolute_no_follow(target_home)
@@ -1363,6 +1393,33 @@ def install_devin_artifact(
     )
 
 
+def install_zcode_artifact(
+    artifact: ConversionArtifact,
+    *,
+    target_home: Path,
+    dry_run: bool = False,
+) -> tuple[Path, Path]:
+    """Install one ZCode bundle into the shared native stores and task index."""
+
+    if artifact.target_format != TargetFormat.ZCODE:
+        raise SessionMigrateError("ZCode installation requires a ZCode artifact")
+
+    def install(simulate: bool) -> Path:
+        return zcode.install_native_bytes(
+            artifact.native_bytes,
+            target_home,
+            artifact.session_id,
+            dry_run=simulate,
+        )
+
+    return _install_shared_database_artifact(
+        artifact,
+        target_home=target_home,
+        installer=install,
+        dry_run=dry_run,
+    )
+
+
 def _install_shared_database_artifact(
     artifact: ConversionArtifact,
     *,
@@ -1665,6 +1722,9 @@ def _validate_native_bytes(data: bytes, target_format: TargetFormat, session_id:
     if target_format == TargetFormat.DEVIN:
         devin.validate_native_bytes(data, session_id)
         return
+    if target_format == TargetFormat.ZCODE:
+        zcode.validate_native_bytes(data, session_id)
+        return
     if target_format == TargetFormat.GROK:
         grok.validate_native_bytes(data, session_id)
         return
@@ -1751,6 +1811,7 @@ def _pinned_target_version(target_format: TargetFormat) -> str:
         TargetFormat.HERMES: hermes.PINNED_HERMES_VERSION,
         TargetFormat.MASTRACODE: mastracode.PINNED_MASTRACODE_VERSION,
         TargetFormat.DEVIN: devin.PINNED_DEVIN_VERSION,
+        TargetFormat.ZCODE: zcode.PINNED_ZCODE_VERSION,
     }[target_format]
 
 
@@ -1761,6 +1822,8 @@ def _native_record_count(data: bytes, target_format: TargetFormat) -> int:
         return mastracode.native_record_count(data)
     if target_format == TargetFormat.DEVIN:
         return devin.native_record_count(data)
+    if target_format == TargetFormat.ZCODE:
+        return zcode.native_record_count(data)
     if target_format == TargetFormat.GROK:
         return grok.native_record_count(data)
     if target_format == TargetFormat.KILO:
@@ -2136,6 +2199,10 @@ def _write_reserved_file(
 
 
 def _fsync_directory(path: Path) -> None:
+    # Windows cannot os.open() a directory, so no directory flush is attempted
+    # there, matching the shared JSONL writer's platform behavior.
+    if os.name == "nt":
+        return
     descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         os.fsync(descriptor)

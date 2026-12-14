@@ -158,7 +158,7 @@
       "enum": [
         "antigravity", "claude", "codex", "copilot", "cursor", "devin",
         "grok", "hermes", "kilo", "kimi", "mastracode", "muse", "omp",
-        "opencode", "openhands", "pi", "qwen", "vibe"
+        "opencode", "openhands", "pi", "qwen", "vibe", "zcode"
       ]
     },
     "nonempty": {"type": "string", "minLength": 1},
