@@ -150,13 +150,18 @@ The default unit suite is credential-free and network-free. It covers bundle
 round trips with messages, tools, errors, images, and compaction; installs
 into both stores with artifact publication; tool times inside `state.time`;
 overwrite and uninitialized-store refusals; non-mutating dry runs; session and
-task-index compensation on injected failures; multiple logical identities in
-one shared store; per-identity digests that ignore unrelated shared-store
-changes; stable portable-rewrite compaction semantics; model-only drops and
-legacy frozen-model fields; schema drift and unknown-identity rejection;
-deleted and malformed rows; duplicate JSON keys and structural tampering;
-bounded-history limits; and generated IDs for missing call IDs with orphan
-counting.
+task-index compensation on injected failures, including artifact cleanup;
+multiple logical identities in one shared store; per-identity digests that
+ignore unrelated shared-store changes; stable portable-rewrite compaction
+semantics; model-only drops and legacy frozen-model fields; schema drift and
+unknown-identity rejection; deleted sessions; duplicate JSON keys and
+structural tampering; artifact ID allowlist rejection of traversal,
+drive-qualified, NUL, trailing-dot/space, reserved-device, and case-fold
+colliding IDs with the store left untouched; oversize bundle and artifact
+limits and JSON-depth rejection on the validation path; bounded-history
+limits; reader-side artifact path containment, regular-file checks, and
+bounded image reads with opaque fallback; and generated IDs for missing call
+IDs with orphan counting.
 
 Run it with:
 

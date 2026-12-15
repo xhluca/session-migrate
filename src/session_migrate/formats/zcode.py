@@ -157,6 +157,12 @@ MAX_SEARCHABLE_BYTES = 20_000
 
 _ZCODE_SESSION_ID = re.compile(r"sess_[A-Za-z0-9._-]{1,192}")
 _PROJECT_SLUG = re.compile(r"[^a-z0-9._-]+")
+_ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_WINDOWS_DEVICE_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{index}" for index in range(1, 10)}
+    | {f"lpt{index}" for index in range(1, 10)}
+)
 
 _TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
     "session": (
@@ -993,9 +999,9 @@ def install_native_bytes(
             _fsync_directory(artifacts_directory)
     except BaseException as exc:
         for path in artifact_files:
-            with suppress(OSError):
+            with suppress(OSError, ValueError):
                 path.unlink()
-        with suppress(OSError):
+        with suppress(OSError, ValueError):
             artifacts_directory.rmdir()
         if inserted:
             with suppress(SessionMigrateError):
@@ -1284,21 +1290,24 @@ def _validate_artifacts(
     artifacts: list[Any], session_row: dict[str, Any], file_urls: set[str]
 ) -> None:
     seen_ids: set[str] = set()
+    seen_folded_ids: set[str] = set()
     for artifact in artifacts:
         if not isinstance(artifact, dict):
             raise SessionMigrateError("ZCode bundle artifact is invalid")
         artifact_id = string(artifact.get("id"))
         mime = string(artifact.get("mime"))
         encoded = string(artifact.get("data"))
+        folded_id = artifact_id.casefold() if artifact_id else ""
         if (
             not artifact_id
-            or "/" in artifact_id
-            or "\\" in artifact_id
-            or ".." in artifact_id
+            or not _ARTIFACT_ID.fullmatch(artifact_id)
+            or folded_id in _WINDOWS_DEVICE_NAMES
             or artifact_id in seen_ids
+            or folded_id in seen_folded_ids
         ):
             raise SessionMigrateError("ZCode bundle artifact IDs are invalid")
         seen_ids.add(artifact_id)
+        seen_folded_ids.add(folded_id)
         if mime not in ZCODE_IMAGE_MEDIA_TYPES or not encoded:
             raise SessionMigrateError("ZCode bundle artifact media type is unsupported")
         if len(encoded) > (MAX_IMAGE_BYTES * 4 // 3 + 4):
@@ -1748,11 +1757,28 @@ def _resolve_file_image(
     if not url.startswith(prefix):
         return None
     artifact_id = url[len(prefix) :]
-    if not artifact_id or "/" in artifact_id or "\\" in artifact_id or ".." in artifact_id:
+    if (
+        not artifact_id
+        or "\x00" in artifact_id
+        or "/" in artifact_id
+        or "\\" in artifact_id
+        or ".." in artifact_id
+    ):
         return None
-    path = artifacts_root(database) / session_id / artifact_id
+    base = (artifacts_root(database) / session_id).resolve()
+    candidate = base / artifact_id
     try:
-        data = path.read_bytes()
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not resolved.is_relative_to(base):
+        return None
+    try:
+        info = resolved.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_IMAGE_BYTES:
+            return None
+        with resolved.open("rb") as handle:
+            data = handle.read(MAX_IMAGE_BYTES + 1)
     except OSError:
         return None
     if len(data) > MAX_IMAGE_BYTES:

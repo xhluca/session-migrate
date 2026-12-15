@@ -771,7 +771,20 @@ def test_zcode_bundle_rejects_duplicate_keys_and_structural_tampering(
         zcode.validate_native_bytes(json.dumps(value).encode(), TARGET_UUID)
 
 
-@pytest.mark.parametrize("artifact_id", ["../escape", "/tmp/evil", "..\\evil"])
+@pytest.mark.parametrize(
+    "artifact_id",
+    [
+        "../escape",
+        "/tmp/evil",
+        "..\\evil",
+        "D:evil.png",
+        "a\x00b",
+        "img-0001.",
+        "img-0001 ",
+        "CON",
+        "NUL",
+    ],
+)
 def test_zcode_installer_refuses_unsafe_artifact_ids(tmp_path: Path, artifact_id: str) -> None:
     data = bundle_with_artifact_id(tmp_path, artifact_id)
     home = create_store(tmp_path / "zcode-home")
@@ -780,6 +793,36 @@ def test_zcode_installer_refuses_unsafe_artifact_ids(tmp_path: Path, artifact_id
         zcode.install_native_bytes(data, home, session_id)
     assert list(zcode.artifacts_root(home).iterdir()) == []
     assert not (zcode.artifacts_root(home) / session_id).exists()
+    with sqlite3.connect(zcode.database_path(home)) as db:
+        assert db.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone() is None
+
+
+def test_zcode_installer_refuses_case_colliding_artifact_ids(tmp_path: Path) -> None:
+    value = json.loads(serialized(tmp_path))
+    session_id = zcode.native_session_id(TARGET_UUID)
+    original = value["artifacts"][0]
+    duplicate = dict(original)
+    duplicate["id"] = original["id"].upper()
+    value["artifacts"].append(duplicate)
+    original_url = f"zcode-artifact://{session_id}/{original['id']}"
+    duplicate_url = f"zcode-artifact://{session_id}/{duplicate['id']}"
+    for message in value["messages"]:
+        for part in message["parts"]:
+            if part["data"].get("url") == original_url:
+                clone = json.loads(json.dumps(part))
+                clone["id"] = f"{part['id']}_case"
+                clone["sequence"] = len(message["parts"])
+                clone["data"]["url"] = duplicate_url
+                message["parts"].append(clone)
+                break
+    data = json.dumps(value).encode()
+    home = create_store(tmp_path / "zcode-home")
+    with pytest.raises(SessionMigrateError, match="artifact IDs are invalid"):
+        zcode.install_native_bytes(data, home, session_id)
+    assert list(zcode.artifacts_root(home).iterdir()) == []
+    assert not (zcode.artifacts_root(home) / session_id).exists()
+    with sqlite3.connect(zcode.database_path(home)) as db:
+        assert db.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone() is None
 
 
 def test_zcode_installer_accepts_generated_artifact_ids(tmp_path: Path) -> None:
@@ -812,6 +855,44 @@ def test_zcode_bundle_enforces_bounded_messages(
     monkeypatch.setattr(zcode, "MAX_MESSAGE_BYTES", 32)
     with pytest.raises(SessionMigrateError, match="exceeds the safety limit"):
         zcode.serialize(portable_session(tmp_path), session_id=TARGET_UUID, cwd=tmp_path)
+
+
+def test_zcode_validate_refuses_oversized_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = serialized(tmp_path)
+    home = create_store(tmp_path / "zcode-home")
+    session_id = zcode.native_session_id(TARGET_UUID)
+    monkeypatch.setattr(zcode, "MAX_BUNDLE_BYTES", len(data) - 1)
+    with pytest.raises(SessionMigrateError, match="native artifact safety limit"):
+        zcode.validate_native_bytes(data, TARGET_UUID)
+    with pytest.raises(SessionMigrateError, match="native artifact safety limit"):
+        zcode.install_native_bytes(data, home, session_id)
+    assert list(zcode.artifacts_root(home).iterdir()) == []
+    with sqlite3.connect(zcode.database_path(home)) as db:
+        assert db.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone() is None
+
+
+def test_zcode_validate_refuses_oversized_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = serialized(tmp_path)
+    monkeypatch.setattr(zcode, "MAX_IMAGE_BYTES", len(PNG_BYTES) - 4)
+    with pytest.raises(SessionMigrateError, match="artifact exceeds the safety limit"):
+        zcode.validate_native_bytes(data, TARGET_UUID)
+
+
+def test_zcode_validate_refuses_deeply_nested_json(tmp_path: Path) -> None:
+    data = b'{"a":' * 5000 + b"0" + b"}" * 5000
+    home = create_store(tmp_path / "zcode-home")
+    session_id = zcode.native_session_id(TARGET_UUID)
+    with pytest.raises(SessionMigrateError, match="not valid UTF-8 JSON"):
+        zcode.validate_native_bytes(data, TARGET_UUID)
+    with pytest.raises(SessionMigrateError, match="not valid UTF-8 JSON"):
+        zcode.install_native_bytes(data, home, session_id)
+    assert list(zcode.artifacts_root(home).iterdir()) == []
+    with sqlite3.connect(zcode.database_path(home)) as db:
+        assert db.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone() is None
 
 
 def test_zcode_writer_generates_missing_ids_and_counts_orphans(tmp_path: Path) -> None:
@@ -1050,6 +1131,96 @@ def test_zcode_reader_rejects_pasted_text_symlink_outside_root(tmp_path: Path) -
         for event in source.events
         if event.kind == EventKind.CONTEXT and event.payload.get("block_type") == "document"
     ]
+    reasons = [
+        event.payload.get("reason") for event in source.events if event.kind == EventKind.OPAQUE
+    ]
+    assert reasons.count("zcode_nonportable_file") == 1
+
+
+def test_zcode_reader_falls_back_to_opaque_for_oversized_artifact_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database, _ = installed(tmp_path)
+    session_id = zcode.native_session_id(TARGET_UUID)
+    monkeypatch.setattr(zcode, "MAX_IMAGE_BYTES", len(PNG_BYTES) - 1)
+
+    source = zcode.parse_session(database, session_id)
+
+    assert not [
+        event
+        for event in source.events
+        if event.kind == EventKind.CONTEXT and event.payload.get("block_type") == "image"
+    ]
+    reasons = [
+        event.payload.get("reason") for event in source.events if event.kind == EventKind.OPAQUE
+    ]
+    assert reasons.count("zcode_nonportable_file") == 1
+
+
+def test_zcode_reader_rejects_image_symlink_outside_artifact_root(tmp_path: Path) -> None:
+    database, _ = installed(tmp_path)
+    session_id = zcode.native_session_id(TARGET_UUID)
+    artifact = zcode.artifacts_root(zcode.home_root(database)) / session_id / "img-0001"
+    artifact.unlink()
+    outside = tmp_path / "outside-image.png"
+    outside.write_bytes(PNG_BYTES)
+    try:
+        artifact.symlink_to(outside)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlinks are unavailable: {exc}")
+
+    source = zcode.parse_session(database, session_id)
+
+    assert not [
+        event
+        for event in source.events
+        if event.kind == EventKind.CONTEXT and event.payload.get("block_type") == "image"
+    ]
+    reasons = [
+        event.payload.get("reason") for event in source.events if event.kind == EventKind.OPAQUE
+    ]
+    assert reasons.count("zcode_nonportable_file") == 1
+
+
+def test_zcode_reader_falls_back_to_opaque_for_non_regular_artifact(tmp_path: Path) -> None:
+    database, _ = installed(tmp_path)
+    session_id = zcode.native_session_id(TARGET_UUID)
+    artifact = zcode.artifacts_root(zcode.home_root(database)) / session_id / "img-0001"
+    artifact.unlink()
+    artifact.mkdir()
+
+    source = zcode.parse_session(database, session_id)
+
+    assert not [
+        event
+        for event in source.events
+        if event.kind == EventKind.CONTEXT and event.payload.get("block_type") == "image"
+    ]
+    reasons = [
+        event.payload.get("reason") for event in source.events if event.kind == EventKind.OPAQUE
+    ]
+    assert reasons.count("zcode_nonportable_file") == 1
+
+
+def test_zcode_reader_rejects_artifact_url_outside_session_root(tmp_path: Path) -> None:
+    database, _ = installed(tmp_path)
+    session_id = zcode.native_session_id(TARGET_UUID)
+    (tmp_path / "outside-image.png").write_bytes(PNG_BYTES)
+    _native_user_attachment_message(
+        database,
+        session_id,
+        "msg_native_artifact_traversal",
+        [
+            {
+                "type": "file",
+                "mime": "image/png",
+                "url": f"zcode-artifact://{session_id}/../outside-image.png",
+            }
+        ],
+    )
+
+    source = zcode.parse_session(database, session_id)
+
     reasons = [
         event.payload.get("reason") for event in source.events if event.kind == EventKind.OPAQUE
     ]
