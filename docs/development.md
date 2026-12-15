@@ -69,7 +69,7 @@ git diff --check
 ```
 
 GitHub Actions runs the locked Python suite on Python 3.11–3.13, builds the
-package, and separately lints/builds/tests the landing page. An eighteen-job
+package, and separately lints/builds/tests the landing page. A twenty-one-job
 matrix installs every pinned native client and runs its credential-free
 acceptance gates against localhost. No CI provider token is configured.
 

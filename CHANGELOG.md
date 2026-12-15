@@ -23,9 +23,10 @@ here. Native format compatibility is documented separately in
   existing identity: collisions are refused first, the task row is upserted
   with the official restore plugin's conflict handling, user images are
   published under `cli/artifacts`, and partial writes are compensated.
-- Support same-format portable rewrites into new `sess_<uuid>` identities and
+- Support same-format portable rewrites into new `sess_<uuid>` identities,
   add regression coverage for bundle round trips, collisions, dry runs,
-  compensation, schema drift, and bounded-history limits.
+  compensation, schema drift, and bounded-history limits, and prove installed
+  stores with the pinned CLI's credential-free `storage-migrate` CI gate.
 
 ## 0.13.0 - 2026-11-16
 

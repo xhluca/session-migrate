@@ -143,6 +143,11 @@ and then touches both stores in a fixed order:
 - `dry_run=True` performs bundle, schema, path, and collision validation
   without creating or mutating a file or directory.
 
+CI validates an installed store with the official CLI's `storage-migrate`
+command, the same database-startup migration check the desktop app runs; it
+must accept the writer's database byte-identically and reject a corrupted
+migration ledger.
+
 Bounds enforced before materializing portable events: 256 MiB per bundle, a
 16 GiB database file, 1,000,000 messages, 4,000,000 parts, 64 MiB per message
 or image, a 256 MiB total chain, JSON depth 96, 1,000,000 JSON nodes, and a
