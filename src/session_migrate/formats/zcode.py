@@ -1290,7 +1290,13 @@ def _validate_artifacts(
         artifact_id = string(artifact.get("id"))
         mime = string(artifact.get("mime"))
         encoded = string(artifact.get("data"))
-        if not artifact_id or artifact_id in seen_ids:
+        if (
+            not artifact_id
+            or "/" in artifact_id
+            or "\\" in artifact_id
+            or ".." in artifact_id
+            or artifact_id in seen_ids
+        ):
             raise SessionMigrateError("ZCode bundle artifact IDs are invalid")
         seen_ids.add(artifact_id)
         if mime not in ZCODE_IMAGE_MEDIA_TYPES or not encoded:

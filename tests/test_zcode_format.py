@@ -266,6 +266,22 @@ def installed(tmp_path: Path) -> tuple[Path, bytes]:
     return database, data
 
 
+def bundle_with_artifact_id(tmp_path: Path, artifact_id: str) -> bytes:
+    """Rewrite the single generated artifact ID together with its file part URL."""
+
+    value = json.loads(serialized(tmp_path))
+    original_id = value["artifacts"][0]["id"]
+    session_id = zcode.native_session_id(TARGET_UUID)
+    original_url = f"zcode-artifact://{session_id}/{original_id}"
+    tampered_url = f"zcode-artifact://{session_id}/{artifact_id}"
+    value["artifacts"][0]["id"] = artifact_id
+    for message in value["messages"]:
+        for part in message["parts"]:
+            if part["data"].get("url") == original_url:
+                part["data"]["url"] = tampered_url
+    return json.dumps(value).encode()
+
+
 @pytest.mark.parametrize(
     "value,expected",
     [
@@ -753,6 +769,26 @@ def test_zcode_bundle_rejects_duplicate_keys_and_structural_tampering(
     del value["artifacts"][0]
     with pytest.raises(SessionMigrateError, match="do not match"):
         zcode.validate_native_bytes(json.dumps(value).encode(), TARGET_UUID)
+
+
+@pytest.mark.parametrize("artifact_id", ["../escape", "/tmp/evil", "..\\evil"])
+def test_zcode_installer_refuses_unsafe_artifact_ids(tmp_path: Path, artifact_id: str) -> None:
+    data = bundle_with_artifact_id(tmp_path, artifact_id)
+    home = create_store(tmp_path / "zcode-home")
+    session_id = zcode.native_session_id(TARGET_UUID)
+    with pytest.raises(SessionMigrateError, match="artifact IDs are invalid"):
+        zcode.install_native_bytes(data, home, session_id)
+    assert list(zcode.artifacts_root(home).iterdir()) == []
+    assert not (zcode.artifacts_root(home) / session_id).exists()
+
+
+def test_zcode_installer_accepts_generated_artifact_ids(tmp_path: Path) -> None:
+    data = bundle_with_artifact_id(tmp_path, "img-0001")
+    home = create_store(tmp_path / "zcode-home")
+    session_id = zcode.native_session_id(TARGET_UUID)
+    zcode.install_native_bytes(data, home, session_id)
+    artifact = zcode.artifacts_root(home) / session_id / "img-0001"
+    assert artifact.read_bytes() == PNG_BYTES
 
 
 def test_zcode_bundle_requires_tool_times_inside_state_time(tmp_path: Path) -> None:
