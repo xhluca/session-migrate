@@ -1225,3 +1225,29 @@ def test_zcode_reader_rejects_artifact_url_outside_session_root(tmp_path: Path) 
         event.payload.get("reason") for event in source.events if event.kind == EventKind.OPAQUE
     ]
     assert reasons.count("zcode_nonportable_file") == 1
+
+
+def test_zcode_reader_notes_null_sequence_rows_and_orders_them_last(tmp_path: Path) -> None:
+    database, _ = installed(tmp_path)
+    session_id = zcode.native_session_id(TARGET_UUID)
+    with sqlite3.connect(database) as db:
+        first_message = db.execute(
+            "SELECT id FROM message WHERE session_id = ? ORDER BY sequence LIMIT 1",
+            (session_id,),
+        ).fetchone()[0]
+        db.execute("UPDATE message SET sequence = NULL WHERE id = ?", (first_message,))
+        first_part = db.execute(
+            "SELECT id FROM part WHERE session_id = ? ORDER BY message_id, sequence LIMIT 1",
+            (session_id,),
+        ).fetchone()[0]
+        db.execute("UPDATE part SET sequence = NULL WHERE id = ?", (first_part,))
+
+    source = zcode.parse_session(database, session_id)
+
+    reasons = [
+        event.payload.get("reason") for event in source.events if event.kind == EventKind.OPAQUE
+    ]
+    assert reasons.count("zcode_null_sequence_message") == 1
+    assert reasons.count("zcode_null_sequence_part") == 1
+    texts = [event.text for event in source.events if event.text]
+    assert texts.index("ZCODE_FINAL_ETA") < texts.index("ZCODE_USER_ALPHA")

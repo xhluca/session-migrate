@@ -62,6 +62,13 @@ consistent SQLite backup snapshot. Supported `task_type` values are
 `interactive` sessions can be written. Subagent and fork lineage is carried as
 content-free opaque events, never spliced into the conversation.
 
+Messages and parts are ordered with the official client's exact `ORDER BY`
+(numbered rows first, then timestamps and row id). Rows with a NULL
+`sequence` — left behind by older ZCode binaries whose inserts did not write
+the column — are projected normally, sort last exactly as the official client
+displays them, and are each counted as a `zcode_null_sequence_message` or
+`zcode_null_sequence_part` note in the migration manifest.
+
 ## Portable mapping
 
 Observed native message roles are `user` and `assistant`; other roles fail

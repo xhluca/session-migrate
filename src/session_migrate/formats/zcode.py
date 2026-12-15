@@ -270,6 +270,8 @@ class _NativeSession:
     parent_id: str | None
     message_rows: tuple[tuple[str, int, int, dict[str, Any]], ...]
     part_rows: tuple[tuple[str, str, int, dict[str, Any]], ...]
+    null_sequence_messages: int
+    null_sequence_parts: int
     snapshot_sha256: str
 
 
@@ -789,6 +791,16 @@ def parse_session(path: Path, session_id: str | None = None) -> Session:
     if native.parent_id:
         events.append(
             _opaque_event(Provenance(0, "session"), started_timestamp, "zcode_parent_session")
+        )
+    for _ in range(native.null_sequence_messages):
+        events.append(
+            _opaque_event(
+                Provenance(0, "session"), started_timestamp, "zcode_null_sequence_message"
+            )
+        )
+    for _ in range(native.null_sequence_parts):
+        events.append(
+            _opaque_event(Provenance(0, "session"), started_timestamp, "zcode_null_sequence_part")
         )
     if native.task_type != "interactive":
         events.append(
@@ -1488,8 +1500,11 @@ def _read_native_session(db: sqlite3.Connection, session_id: str) -> _NativeSess
     if len(message_rows) > MAX_NATIVE_MESSAGES or len(part_rows) > MAX_NATIVE_PARTS:
         raise SessionMigrateError("ZCode session history exceeds the safety limit")
     decoded_messages: list[tuple[str, int, int, dict[str, Any]]] = []
+    null_sequence_messages = 0
     total_bytes = 0
     for message_id, sequence, time_created, raw_data in message_rows:
+        if not isinstance(sequence, int):
+            null_sequence_messages += 1
         data = _decode_row_json(raw_data, "ZCode message")
         encoded = raw_data.encode()
         total_bytes += len(encoded)
@@ -1505,10 +1520,13 @@ def _read_native_session(db: sqlite3.Connection, session_id: str) -> _NativeSess
         )
     known_message_ids = {message_id for message_id, _s, _t, _d in decoded_messages}
     decoded_parts: list[tuple[str, str, int, dict[str, Any]]] = []
+    null_sequence_parts = 0
     total_part_bytes = 0
     for part_id, message_id, sequence, raw_data in part_rows:
         if message_id not in known_message_ids:
             raise SessionMigrateError("ZCode part references an unknown message")
+        if not isinstance(sequence, int):
+            null_sequence_parts += 1
         encoded = raw_data.encode()
         total_part_bytes += len(encoded)
         if len(encoded) > MAX_MESSAGE_BYTES or total_part_bytes > MAX_CHAIN_BYTES:
@@ -1555,6 +1573,8 @@ def _read_native_session(db: sqlite3.Connection, session_id: str) -> _NativeSess
         parent_id=string(row[0]),
         message_rows=tuple(decoded_messages),
         part_rows=tuple(decoded_parts),
+        null_sequence_messages=null_sequence_messages,
+        null_sequence_parts=null_sequence_parts,
         snapshot_sha256=hashlib.sha256(snapshot_bytes).hexdigest(),
     )
 
