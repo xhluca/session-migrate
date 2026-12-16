@@ -39,6 +39,7 @@ EXPECTED_FORMATS = frozenset(
         "pi",
         "qwen",
         "vibe",
+        "zcode",
     }
 )
 ALLOWED_MODALITIES = frozenset(

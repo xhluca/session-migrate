@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_zcode_format import create_store
 
 from session_migrate.conversion import ConversionOptions, convert_session
 from session_migrate.formats import (
@@ -25,6 +26,7 @@ from session_migrate.formats import (
     pi,
     qwen,
     vibe,
+    zcode,
 )
 from session_migrate.model import (
     AgentFormat,
@@ -196,6 +198,17 @@ def source_sessions(tmp_path: Path) -> dict[str, Session]:
     devin_home = tmp_path / "devin-source"
     devin_path = devin.install_database(devin_bytes, devin_home, devin_id)
     sessions["devin"] = devin.parse_session(devin_path, devin_id)
+    zcode_id = "17171717-1717-4717-8717-171717171717"
+    zcode_bytes, _ = zcode.serialize(
+        sessions["claude"],
+        session_id=zcode_id,
+        cwd=tmp_path,
+        timestamp="2026-08-20T12:00:00Z",
+    )
+    zcode_home = create_store(tmp_path / "zcode-source")
+    zcode_session_id = zcode.native_session_id(zcode_id)
+    zcode.install_native_bytes(zcode_bytes, zcode_home, zcode_session_id)
+    sessions["zcode"] = zcode.parse_session(zcode.database_path(zcode_home), zcode_session_id)
     return sessions
 
 
@@ -288,6 +301,8 @@ def parse_target(path: Path, target: TargetFormat) -> Session:
         return mastracode.parse_session(path, TARGET_UUID)
     if target == TargetFormat.DEVIN:
         return devin.parse_session(path, TARGET_UUID)
+    if target == TargetFormat.ZCODE:
+        return zcode.parse_session(path, zcode.native_session_id(TARGET_UUID))
     return antigravity.parse_session(path)
 
 
@@ -361,6 +376,7 @@ def hermes_bundle_signature(data: bytes, session_id: str) -> list[Any]:
         "hermes",
         "mastracode",
         "devin",
+        "zcode",
     ),
 )
 @pytest.mark.parametrize(
@@ -385,6 +401,7 @@ def hermes_bundle_signature(data: bytes, session_id: str) -> list[Any]:
         TargetFormat.HERMES,
         TargetFormat.MASTRACODE,
         TargetFormat.DEVIN,
+        TargetFormat.ZCODE,
     ),
 )
 def test_every_supported_source_to_target_route_preserves_portable_timeline(
@@ -448,6 +465,12 @@ def test_every_supported_source_to_target_route_preserves_portable_timeline(
             tmp_path / "devin-target",
             artifact.session_id,
         )
+    elif target == TargetFormat.ZCODE:
+        output = zcode.install_native_bytes(
+            artifact.native_bytes,
+            create_store(tmp_path / "zcode-target"),
+            artifact.session_id,
+        )
     elif target == TargetFormat.HERMES:
         assert hermes_bundle_signature(
             artifact.native_bytes, artifact.session_id
@@ -465,6 +488,7 @@ def test_every_supported_source_to_target_route_preserves_portable_timeline(
         TargetFormat.GROK,
         TargetFormat.OPENHANDS,
         TargetFormat.DEVIN,
+        TargetFormat.ZCODE,
     }:
         output.write_bytes(artifact.native_bytes)
     reparsed = parse_target(output, target)
@@ -485,12 +509,15 @@ def test_every_supported_source_to_target_route_preserves_portable_timeline(
         TargetFormat.MUSE,
     }
     # Grok preserves standalone user images, but its native tool-result shape
-    # is text-only and counts non-text result blocks in the manifest.
+    # is text-only and counts non-text result blocks in the manifest. ZCode
+    # stores user images in its artifact store but has no portable tool-result
+    # image shape, so those blocks are counted instead.
     include_result_images = target not in {
         TargetFormat.ANTIGRAVITY,
         TargetFormat.CURSOR,
         TargetFormat.MUSE,
         TargetFormat.GROK,
+        TargetFormat.ZCODE,
     }
     include_tools = target != TargetFormat.CURSOR
     # These native schemas retain the tool result's text, call linkage, and
@@ -500,7 +527,8 @@ def test_every_supported_source_to_target_route_preserves_portable_timeline(
         TargetFormat.HERMES,
         TargetFormat.MASTRACODE,
         TargetFormat.DEVIN,
-    } and source_name not in {"mastracode", "devin"}
+        TargetFormat.ZCODE,
+    } and source_name not in {"mastracode", "devin", "zcode"}
     group_messages = target in {TargetFormat.COPILOT, TargetFormat.VIBE}
     assert portable_signature(
         reparsed.events,

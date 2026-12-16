@@ -39,6 +39,7 @@ from session_migrate.formats import (
     pi,
     qwen,
     vibe,
+    zcode,
 )
 from session_migrate.model import AgentFormat, Event, EventKind, Role, Session
 
@@ -284,6 +285,18 @@ TARGET_CONTRACTS: Mapping[str, TargetContract] = {
         system_loss="system:runtime",
         other_context_style="image_or_generic",
     ),
+    "zcode": TargetContract(
+        KEEP,
+        KEEP,
+        KEEP,
+        CapabilityRule(False, ("tool_result:non_text_content",)),
+        KEEP,
+        CapabilityRule(False, ("thinking:private",)),
+        result_content_blocks=False,
+        opaque_style="reason_prefixed",
+        other_context_style="generic",
+        system_loss="system:runtime",
+    ),
 }
 
 # Reviewed evidence that a native modality survives source parsing only as an
@@ -350,6 +363,8 @@ def parse_native_fixture(fixture: NativeFixture, destination: Path) -> Session:
         return devin.parse_session(
             _single_transcript(materialized.artifact_paths, ".db"), session_id
         )
+    if format_name == "zcode":
+        return zcode.parse_session(_named(materialized.artifact_paths, "db.sqlite"), session_id)
     raise AssertionError(f"unhandled native corpus format: {format_name}")
 
 
@@ -462,8 +477,19 @@ def assert_modality_loss_contract(
             )
 
 
-def assert_artifact_warning_contract(artifact: ConversionArtifact, *, same_format: bool) -> None:
-    """Require warnings to surface the exact loss ledger and no surprise state."""
+def assert_artifact_warning_contract(
+    artifact: ConversionArtifact,
+    *,
+    same_format: bool,
+    expect_unvalidated_source_version: bool = False,
+) -> None:
+    """Require warnings to surface the exact loss ledger and no surprise state.
+
+    ``expect_unvalidated_source_version`` accounts for a reviewed capture
+    whose native CLI version predates the pinned adapter integration target;
+    the conversion layer then reports ``unvalidated_source_version`` after the
+    loss ledger and the same-format rewrite notice.
+    """
 
     dropped_warnings: dict[str, int] = {}
     other_codes: list[str] = []
@@ -493,6 +519,8 @@ def assert_artifact_warning_contract(artifact: ConversionArtifact, *, same_forma
             f"warnings={dropped_warnings!r}, dropped={artifact.dropped!r}"
         )
     expected_other = ["same_format_portable_rewrite"] if same_format else []
+    if expect_unvalidated_source_version:
+        expected_other.append("unvalidated_source_version")
     if other_codes != expected_other:
         raise AssertionError(
             f"unexpected non-loss warning codes: expected={expected_other!r}, "
@@ -559,6 +587,7 @@ def expected_loss_counters(session: Session, target: str) -> dict[str, int]:
                 "hermes",
                 "mastracode",
                 "devin",
+                "zcode",
             }:
                 losses["compaction:boundary_metadata"] += 1
             if event.payload.get("replacement_history_expanded") is True and target in {
@@ -589,6 +618,7 @@ def expected_loss_counters(session: Session, target: str) -> dict[str, int]:
                 "hermes",
                 "mastracode",
                 "devin",
+                "zcode",
             }:
                 losses["thinking:provider_payload"] += 1
             continue
@@ -624,7 +654,7 @@ def expected_semantic_signature(
 def materialize_and_reparse_target(
     artifact: ConversionArtifact, destination: Path
 ) -> TargetObservation:
-    """Materialize and independently reparse/validate any of the 18 targets."""
+    """Materialize and independently reparse/validate any of the 19 targets."""
 
     destination.mkdir(parents=True)
     target = artifact.target_format.value
@@ -724,6 +754,12 @@ def materialize_and_reparse_target(
             artifact.native_bytes, destination / "devin-home", artifact.session_id
         )
         session = devin.parse_session(path, artifact.session_id)
+    elif target == "zcode":
+        from test_zcode_format import create_store
+
+        home = create_store(destination / "zcode-home")
+        database = zcode.install_native_bytes(artifact.native_bytes, home, artifact.session_id)
+        session = zcode.parse_session(database, zcode.native_session_id(artifact.session_id))
     else:
         raise AssertionError(f"unhandled target format: {target}")
 

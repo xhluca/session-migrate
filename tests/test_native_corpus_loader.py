@@ -167,7 +167,7 @@ def test_loads_exact_format_corpus_and_materializes_private_artifacts(tmp_path: 
     corpus = load_corpus(root)
 
     assert corpus.formats() == EXPECTED_FORMATS
-    assert len(corpus.fixtures) == len(EXPECTED_FORMATS) == 18
+    assert len(corpus.fixtures) == len(EXPECTED_FORMATS) == 19
     claude = corpus.primary("claude")
     assert claude.provenance.capture.created_by_exact_cli is True
     assert claude.provenance.modalities["text"].fixture_present is True

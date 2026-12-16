@@ -235,9 +235,9 @@ imports, so session-migrate uses an official per-ID export probe and discards
 its body during collision checks. See
 [the pinned format contracts](grok-kilo-openhands-formats.md).
 
-## Hermes, MastraCode, or Devin session is missing or rejected
+## Hermes, MastraCode, Devin, or ZCode session is missing or rejected
 
-These three agents keep multiple logical sessions in one shared database. Their
+These four agents keep multiple logical sessions in one shared database. Their
 catalog entries therefore use virtual source references rather than pretending
 that each session has a separate file. Refresh the catalog and search by native
 title or ID:
@@ -247,6 +247,7 @@ smigrate catalog refresh
 smigrate catalog search "timeline merging" --format hermes
 smigrate catalog search "timeline merging" --format mastracode
 smigrate catalog search "timeline merging" --format devin
+smigrate catalog search "timeline merging" --format zcode
 ```
 
 If a non-default store is not found, register its database or containing
@@ -256,20 +257,25 @@ directory explicitly:
 smigrate catalog refresh --hermes-root /path/to/hermes-home
 smigrate catalog refresh --mastracode-root /path/to/mastra.db
 smigrate catalog refresh --devin-root /path/to/devin-home
+smigrate catalog refresh --zcode-root /path/to/zcode-home
 ```
 
-Hermes `0.20.6`, MastraCode `0.37.1`, and Devin `3000.6.7` are strict native
-pins. Use `--source-cli` or `--target-cli` when the exact binary is not on
+Hermes `0.20.6`, MastraCode `0.37.1`, Devin `3000.6.7`, and ZCode `0.18.4` are
+strict native pins. Use `--source-cli` or `--target-cli` when the exact binary
+is not on
 `PATH`; a version override cannot bypass a schema or binary mismatch. Hermes
 installation uses the pinned official Python importer. MastraCode and Devin
 install into their normal shared databases as one transaction and refuse an
-existing native ID without modifying it.
+existing native ID without modifying it. ZCode requires its session database
+and task index to already exist, installs into them as one compensated
+transaction, and refuses an existing native identity without modifying it.
 
 The Devin adapter is fully testable without credentials through native listing
 and resume startup. Completing a model-generated continuation still requires a
 separately authenticated Devin installation; session-migrate never copies
 credentials. See the [Hermes](hermes-format.md),
-[MastraCode](mastracode-format.md), and [Devin](devin-format.md) format notes.
+[MastraCode](mastracode-format.md), [Devin](devin-format.md), and
+[ZCode](zcode-format.md) format notes.
 
 ## Codex paginated source is rejected
 

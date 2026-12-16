@@ -211,6 +211,34 @@ if want hermes; then
   record SESSION_MIGRATE_HERMES_REVISION 5fc308a70719a83cccdbba4c0e39c23f5a8239d5
 fi
 
+if want zcode; then
+  zcode_archive="$native_root/zcode-82a618d4.tar.gz"
+  if ! verify b6babb2d9a7f5b482b3b34cc322564fcd7a251d09fb49ab52978d4d73d648fad \
+    "$zcode_archive" 2>/dev/null; then
+    curl --fail --location --silent --show-error --retry 3 --output "$zcode_archive" \
+      'https://codeload.github.com/zai-org/ZCode/tar.gz/82a618d43999f50b22115cfba5d602ec2c6b9e8b'
+  fi
+  verify b6babb2d9a7f5b482b3b34cc322564fcd7a251d09fb49ab52978d4d73d648fad \
+    "$zcode_archive"
+  mkdir -p "$native_root/zcode"
+  tar -xzf "$zcode_archive" --strip-components=1 -C "$native_root/zcode"
+  # Node.js and npm come from the workflow's setup-node step; corepack is not
+  # present, so install the pinned pnpm before building the pinned CLI source.
+  npm install --global pnpm@10.33.2
+  (
+    cd "$native_root/zcode"
+    pnpm install --filter '@zcode/cli...'
+    pnpm --filter '@zcode/cli...' build
+  )
+  zcode_bin="$native_root/zcode/apps/zcode-cli/packages/cli/dist/zcode.cjs"
+  if [[ "$(node "$zcode_bin" --version)" != '0.18.4' ]]; then
+    printf 'ZCode CLI --version did not report 0.18.4\n' >&2
+    exit 1
+  fi
+  record SESSION_MIGRATE_ZCODE_BIN "$zcode_bin"
+  record SESSION_MIGRATE_ZCODE_REVISION 82a618d43999f50b22115cfba5d602ec2c6b9e8b
+fi
+
 path_entries=()
 if want pi; then
   path_entries+=("$native_root/npm/pi/node_modules/.bin")

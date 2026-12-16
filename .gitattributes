@@ -1,0 +1,3 @@
+# Byte-stable corpus artifacts: the loader verifies SHA-256 digests over the
+# exact checked-in bytes, so line-ending conversion must never touch these.
+tests/native_corpus/v1/sources/zcode/** -text

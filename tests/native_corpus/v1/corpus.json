@@ -19,7 +19,8 @@
     "openhands",
     "pi",
     "qwen",
-    "vibe"
+    "vibe",
+    "zcode"
   ],
   "sources": [
     {
@@ -110,6 +111,11 @@
     {
       "format": "vibe",
       "fixture_dir": "sources/vibe/2.24.3/portable-rich",
+      "primary": true
+    },
+    {
+      "format": "zcode",
+      "fixture_dir": "sources/zcode/0.15.2/portable-rich",
       "primary": true
     }
   ]

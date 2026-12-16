@@ -44,9 +44,9 @@ def _load_real_corpus() -> NativeCorpus:
 def test_native_corpus_route_cases_are_the_exact_cartesian_product() -> None:
     expected = {(source, target) for source in EXPECTED_FORMATS for target in EXPECTED_FORMATS}
 
-    assert len(EXPECTED_FORMATS) == 18
-    assert len(ROUTE_CASES) == 324
-    assert len(set(ROUTE_CASES)) == 324
+    assert len(EXPECTED_FORMATS) == 19
+    assert len(ROUTE_CASES) == 361
+    assert len(set(ROUTE_CASES)) == 361
     assert set(ROUTE_CASES) == expected
     assert set(TARGET_CONTRACTS) == EXPECTED_FORMATS
     assert all(TargetFormat(target).value == target for _, target in ROUTE_CASES)
@@ -287,7 +287,11 @@ def test_native_produced_source_to_every_target_route(
     expected_losses = expected_loss_counters(source, target_name)
     assert artifact.dropped == expected_losses
     assert_modality_loss_contract(source, target_name, artifact.dropped)
-    assert_artifact_warning_contract(artifact, same_format=source_name == target_name)
+    assert_artifact_warning_contract(
+        artifact,
+        same_format=source_name == target_name,
+        expect_unvalidated_source_version=source_name == "zcode",
+    )
     expected_semantics = expected_semantic_signature(fixture.expected_signature(), target_name)
     observation = materialize_and_reparse_target(artifact, tmp_path / "target")
     assert observation.semantics == expected_semantics

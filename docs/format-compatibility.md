@@ -35,6 +35,7 @@ to separately installed host binaries:
 | Hermes Agent source and target | `0.20.6` (tag `v2026.8.27`) |
 | MastraCode source and target | `0.37.1` |
 | Devin CLI source and target | `3000.6.7` (`260a97c8`) |
+| ZCode source and target | `0.18.4` |
 
 Claude Code `2.1.234` and Codex CLI `0.147.0` were also inspected on the host.
 The Codex `rust-v0.147.0` source was used to understand rollout discovery and
@@ -62,7 +63,7 @@ validation claim. See [OpenCode v2 transfers](opencode-v2.md) for exact scope an
 limitations. No real user transcript migration or native Windows validation has
 been performed for this adapter.
 
-All eighteen formats are sources and targets. Their mappings, native probes, and
+All nineteen formats are sources and targets. Their mappings, native probes, and
 loss keys are specified in [Additional native formats](additional-target-formats.md),
 [OpenCode source research](opencode-source-exploration.md),
 [Copilot source research](copilot-source-format.md),
@@ -71,8 +72,9 @@ loss keys are specified in [Additional native formats](additional-target-formats
 [Mistral Vibe](vibe-format.md), and
 [Muse/Qwen/Kimi](muse-qwen-kimi-formats.md), and
 [Grok/Kilo/OpenHands](grok-kilo-openhands-formats.md),
-[Hermes](hermes-format.md), [MastraCode](mastracode-format.md), and
-[Devin](devin-format.md). Cursor is
+[Hermes](hermes-format.md), [MastraCode](mastracode-format.md),
+[Devin](devin-format.md), and
+[ZCode](zcode-format.md). Cursor is
 the exception to the broad portable feature set: its experimental adapter moves
 ordered user/assistant text only and counts every omitted class.
 
@@ -186,8 +188,12 @@ the current fixed-title-slot form. See [the exact OMP contract](omp-format.md).
   `MASTRA_DB_PATH`, `MASTRA_APP_DATA_DIR`, or the platform data directory.
 - Devin keeps active session forests in `sessions.db`; the reader follows only
   the ancestry ending at `main_chain_id`.
+- ZCode keeps every conversation in one shared
+  `~/.zcode/cli/db/db.sqlite` (`ZCODE_HOME` relocates the whole `.zcode`
+  root); visibility also requires a matching row with provider `glm` in the
+  desktop task index at `~/.zcode/v2/tasks-index.sqlite`.
 OMP, OpenCode, Copilot, Vibe, Muse, Qwen, Kimi, Grok, Kilo, OpenHands, Hermes,
-MastraCode, and Devin have
+MastraCode, Devin, and ZCode have
 first-class source readers. Antigravity and
 Cursor SQLite readers take consistent snapshots that include committed WAL
 state. Vibe and Kimi snapshot their multi-file sessions and fail if any member
@@ -318,11 +324,11 @@ Those records are not all portable conversation history.
 
 ## Route support
 
-Every ordered pair among the eighteen formats is implemented, for 324 routes:
+Every ordered pair among the nineteen formats is implemented, for 361 routes:
 
 - full portable adapters: Claude, Codex legacy and root paginated, Pi, OMP, OpenCode, Copilot,
   Antigravity, Vibe, Muse, Qwen, Kimi, Grok, Kilo, OpenHands, Hermes,
-  MastraCode, and Devin;
+  MastraCode, Devin, and ZCode;
 - experimental text-only adapter: Cursor.
 
 Same-format routes are portable rewrites into new sessions, not byte copies.
@@ -333,7 +339,8 @@ detailed table below explains the original Claude/Codex pair; target-specific
 behavior is documented in [Additional native formats](additional-target-formats.md)
 and [Muse/Qwen/Kimi](muse-qwen-kimi-formats.md). Grok, Kilo, and OpenHands
 details are in [their native format note](grok-kilo-openhands-formats.md).
-Hermes, MastraCode, and Devin have dedicated pinned-format notes linked above.
+Hermes, MastraCode, Devin, and ZCode have dedicated pinned-format notes linked
+above.
 
 Legend:
 

@@ -28,6 +28,7 @@ class AgentFormat(StrEnum):
     HERMES = "hermes"
     MASTRACODE = "mastracode"
     DEVIN = "devin"
+    ZCODE = "zcode"
 
 
 class TargetFormat(StrEnum):
@@ -51,6 +52,7 @@ class TargetFormat(StrEnum):
     HERMES = "hermes"
     MASTRACODE = "mastracode"
     DEVIN = "devin"
+    ZCODE = "zcode"
 
 
 class Role(StrEnum):

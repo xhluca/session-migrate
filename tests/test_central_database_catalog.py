@@ -2,14 +2,17 @@ import json
 import sqlite3
 from pathlib import Path
 
+from test_zcode_format import OTHER_ID, TARGET_UUID, create_store, portable_session
+
 from session_migrate.catalog import Catalog, auto_roots, discover_roots
 from session_migrate.cli import main
 from session_migrate.conversion import (
     load_devin_session,
     load_hermes_session,
     load_mastracode_session,
+    load_zcode_session,
 )
-from session_migrate.formats import claude, devin, hermes, mastracode
+from session_migrate.formats import claude, devin, hermes, mastracode, zcode
 from session_migrate.model import AgentFormat
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -19,6 +22,7 @@ MASTRA_IDS = (
     "17171717-1717-4717-8717-171717171717",
 )
 DEVIN_IDS = ("fix-timeline-merging", "review-auth-boundary")
+ZCODE_IDS = (zcode.native_session_id(TARGET_UUID), zcode.native_session_id(OTHER_ID))
 
 
 def _hermes_store(home: Path) -> Path:
@@ -103,6 +107,21 @@ def _shared_stores(tmp_path: Path) -> tuple[Path, Path, Path]:
         )
         devin.install_database(artifact, devin_home, session_id)
     return hermes_home, mastra_database, devin_home
+
+
+def _zcode_store(tmp_path: Path) -> tuple[Path, tuple[str, str]]:
+    home = create_store(tmp_path / "zcode")
+    for session_id, title in zip(
+        ZCODE_IDS, ("Fix timeline merging", "Review auth boundary"), strict=True
+    ):
+        data, _ = zcode.serialize(
+            portable_session(tmp_path),
+            session_id=session_id,
+            cwd=tmp_path,
+            title=title,
+        )
+        zcode.install_native_bytes(data, home, session_id)
+    return home, ZCODE_IDS
 
 
 def test_catalog_indexes_searches_and_loads_every_shared_database_session(
@@ -235,3 +254,133 @@ def test_shared_database_roots_follow_environment_and_bounded_discovery(tmp_path
     assert (AgentFormat.HERMES, hidden_hermes, "discovered") in discovered
     assert (AgentFormat.MASTRACODE, mastra_database, "discovered") in discovered
     assert (AgentFormat.DEVIN, devin_home, "discovered") in discovered
+
+
+def test_catalog_indexes_searches_and_loads_zcode_shared_database_sessions(
+    tmp_path: Path,
+) -> None:
+    zcode_home, zcode_ids = _zcode_store(tmp_path)
+    catalog_path = tmp_path / "catalog" / "catalog.sqlite3"
+
+    with Catalog(catalog_path) as catalog:
+        first = catalog.refresh(
+            zcode_roots=(zcode_home,),
+            include_auto=False,
+            validate=True,
+        )
+        assert first.files_seen == 2
+        assert first.scanned == 2
+        assert first.root_errors == 0
+        assert first.statuses == {"validated": 2}
+
+        for query, native_id in (
+            ("timeline merging", zcode_ids[0]),
+            ("auth boundary", zcode_ids[1]),
+        ):
+            matches = catalog.list_sessions(query=query, include_paths=True)
+            assert len(matches) == 1
+            entry = matches[0]
+            assert entry.format == AgentFormat.ZCODE.value
+            assert entry.session_id == native_id
+            assert entry.path == f"{AgentFormat.ZCODE.value}:{native_id}"
+            source = catalog.session_source_for_transfer(entry.catalog_id)
+            assert source.is_virtual
+            assert source.path is None
+            loaded = load_zcode_session(native_id, source_home=source.root)
+            assert loaded.session_id == native_id
+            assert loaded.title == entry.title
+
+        second = catalog.refresh(include_auto=False, validate=True)
+        assert second.files_seen == 2
+        assert second.unchanged == 2
+        assert second.scanned == 0
+
+
+def test_zcode_catalog_marks_soft_deleted_native_identity_missing(tmp_path: Path) -> None:
+    zcode_home, zcode_ids = _zcode_store(tmp_path)
+    with Catalog(tmp_path / "catalog.sqlite3") as catalog:
+        catalog.refresh(zcode_roots=(zcode_home,), include_auto=False)
+        with sqlite3.connect(zcode.database_path(zcode_home)) as database:
+            database.execute("UPDATE session SET time_deleted = 1 WHERE id = ?", (zcode_ids[1],))
+
+        changed = catalog.refresh(include_auto=False)
+        assert changed.missing == 1
+        assert catalog.list_sessions(query="auth boundary") == []
+        missing = catalog.list_sessions(
+            query="auth boundary", include_missing=True, statuses=("missing",)
+        )
+        assert len(missing) == 1
+        assert missing[0].session_id == zcode_ids[1]
+
+
+def test_cli_dry_run_loads_zcode_source_and_preflights_zcode_target(
+    tmp_path: Path, capsys: object
+) -> None:
+    zcode_home, (first_id, _second_id) = _zcode_store(tmp_path)
+    status = main(
+        [
+            "transfer",
+            first_id,
+            "--from",
+            "zcode",
+            "--source-home",
+            str(zcode_home),
+            "--to",
+            "devin",
+            "--home",
+            str(tmp_path / "target-devin"),
+            "--cwd",
+            str(tmp_path),
+            "--dry-run",
+        ]
+    )
+    assert status == 0
+    result = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert result["source_format"] == "zcode"
+    assert result["target_format"] == "devin"
+    assert result["dry_run"] is True
+    assert not (tmp_path / "target-devin").exists()
+
+    target_home = create_store(tmp_path / "target-zcode")
+    status = main(
+        [
+            "transfer",
+            first_id,
+            "--from",
+            "zcode",
+            "--source-home",
+            str(zcode_home),
+            "--to",
+            "zcode",
+            "--home",
+            str(target_home),
+            "--cwd",
+            str(tmp_path),
+            "--dry-run",
+        ]
+    )
+    assert status == 0
+    result = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert result["source_format"] == "zcode"
+    assert result["target_format"] == "zcode"
+    assert result["session_id"] == zcode.native_session_id(result["session_id"])
+    assert not target_home.joinpath("session-migrate", "manifests").exists()
+    with sqlite3.connect(zcode.database_path(target_home)) as database:
+        assert database.execute("SELECT COUNT(*) FROM session").fetchone()[0] == 0
+
+
+def test_zcode_roots_follow_environment_and_bounded_discovery(tmp_path: Path) -> None:
+    boundary = tmp_path / "workspace"
+    zcode_home = create_store(boundary / ".zcode")
+
+    roots = auto_roots(
+        cwd=tmp_path,
+        home=tmp_path / "home",
+        environ={"ZCODE_HOME": str(zcode_home)},
+    )
+    assert (AgentFormat.ZCODE, zcode_home, "environment") in {
+        (agent_format, path, source) for agent_format, path, source in roots
+    }
+
+    discovered = set(discover_roots((boundary,)))
+    assert (AgentFormat.ZCODE, zcode_home, "discovered") in discovered

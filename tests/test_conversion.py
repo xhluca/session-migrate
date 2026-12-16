@@ -1,19 +1,35 @@
+import base64
 import json
+import os
+import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from test_zcode_format import OTHER_ID, TARGET_UUID, create_store, installed, portable_session
 
 from session_migrate import conversion
 from session_migrate.conversion import (
     ConversionOptions,
     convert_session,
+    install_zcode_artifact,
     load_session,
+    load_zcode_session,
+    shared_database_manifest_path,
     target_import_paths,
     write_artifact,
 )
 from session_migrate.errors import JsonlError, SessionMigrateError
-from session_migrate.formats import claude, codex
-from session_migrate.model import AgentFormat, EventKind, Role, Session
+from session_migrate.formats import claude, codex, opencode, zcode
+from session_migrate.model import (
+    AgentFormat,
+    Event,
+    EventKind,
+    Provenance,
+    Role,
+    Session,
+    TargetFormat,
+)
 
 TARGET_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
@@ -1359,3 +1375,443 @@ def test_codex_fixture_semantics_survive_claude_round_trip(tmp_path: Path) -> No
     reparsed = claude.parse(converted)
 
     assert semantic_signature(source, omit={EventKind.COMPACTION}) == semantic_signature(reparsed)
+
+
+def test_load_zcode_session_addresses_the_shared_store_by_native_id(tmp_path: Path) -> None:
+    database, _ = installed(tmp_path)
+    home = zcode.home_root(database)
+    native_id = zcode.native_session_id(TARGET_UUID)
+
+    session = load_zcode_session(native_id, source_home=home)
+
+    assert session.source_format == AgentFormat.ZCODE
+    assert session.session_id == native_id
+    assert session.source_path == Path(f"zcode:{native_id}")
+    assert session.title == "Fix timeline merging"
+
+    bare = load_zcode_session(TARGET_UUID, source_home=home)
+    assert bare.session_id == native_id
+    assert bare.source_path == session.source_path
+
+    with pytest.raises(SessionMigrateError, match="not present"):
+        load_zcode_session(OTHER_ID, source_home=home)
+
+
+def test_zcode_target_conversion_pins_the_native_identity_and_defaults(
+    tmp_path: Path,
+) -> None:
+    artifact = convert_session(
+        portable_session(tmp_path),
+        ConversionOptions(target_format=AgentFormat.ZCODE, session_id=TARGET_UUID, cwd=tmp_path),
+    )
+
+    assert artifact.session_id == zcode.native_session_id(TARGET_UUID)
+    assert artifact.target_cli_version == zcode.PINNED_ZCODE_VERSION
+    assert artifact.native_record_count == zcode.native_record_count(artifact.native_bytes)
+    assert artifact.dropped == {
+        "compaction:boundary_metadata": 1,
+        "thinking:private": 1,
+        "thinking:provider_payload": 1,
+    }
+    bundle = zcode.validate_native_bytes(artifact.native_bytes, artifact.session_id)
+    assert bundle.session["title"] == "Fix timeline merging"
+    assert bundle.task["model"] == "fixture-model"
+
+    with pytest.raises(SessionMigrateError, match="pinned writer"):
+        convert_session(
+            portable_session(tmp_path),
+            ConversionOptions(
+                target_format=AgentFormat.ZCODE,
+                session_id=TARGET_UUID,
+                cwd=tmp_path,
+                target_cli_version="9.9.9",
+            ),
+        )
+
+    custom_model = convert_session(
+        portable_session(tmp_path),
+        ConversionOptions(
+            target_format=AgentFormat.ZCODE,
+            session_id=TARGET_UUID,
+            cwd=tmp_path,
+            model="overridden-model",
+        ),
+    )
+    bundle = zcode.validate_native_bytes(custom_model.native_bytes, custom_model.session_id)
+    assert bundle.task["model"] == "overridden-model"
+
+
+def test_install_zcode_artifact_reserves_manifest_and_refuses_reinstalls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name == "nt":
+        # conversion._fsync_directory cannot os.open() a directory on Windows;
+        # the shared-DB installer's manifest reservation then reports failure
+        # after the native import already succeeded.  The adapter-level writer
+        # already skips the directory flush there (formats/zcode.py), so apply
+        # the same platform behavior to the conversion layer under test.
+        monkeypatch.setattr(conversion, "_fsync_directory", lambda _path: None)
+
+    artifact = convert_session(
+        portable_session(tmp_path),
+        ConversionOptions(target_format=AgentFormat.ZCODE, session_id=TARGET_UUID, cwd=tmp_path),
+    )
+    home = create_store(tmp_path / "zcode-home")
+
+    dry_database, dry_manifest = install_zcode_artifact(artifact, target_home=home, dry_run=True)
+    assert dry_database == zcode.database_path(home)
+    assert dry_manifest == shared_database_manifest_path(artifact, target_home=home)
+    assert not dry_manifest.exists()
+    with sqlite3.connect(dry_database) as database:
+        assert database.execute("SELECT COUNT(*) FROM session").fetchone()[0] == 0
+
+    database, manifest_path = install_zcode_artifact(artifact, target_home=home)
+    assert database == zcode.database_path(home)
+    assert manifest_path == (
+        home / "session-migrate" / "manifests" / f"zcode-{artifact.session_id}.json"
+    )
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest["target"]["format"] == "zcode"
+    assert manifest["target"]["path"] == f"zcode:{artifact.session_id}"
+    assert manifest["target"]["sha256"] == artifact.target_sha256
+
+    with pytest.raises(JsonlError, match="refusing to overwrite existing target"):
+        install_zcode_artifact(artifact, target_home=home)
+
+    claude_artifact = convert_session(
+        portable_session(tmp_path),
+        ConversionOptions(target_format=AgentFormat.CLAUDE, session_id=TARGET_UUID, cwd=tmp_path),
+    )
+    with pytest.raises(SessionMigrateError, match="database-backed target"):
+        shared_database_manifest_path(claude_artifact, target_home=home)
+
+
+def test_opencode_v2_session_model_falls_back_to_explicit_target_model(tmp_path: Path) -> None:
+    session = replace(
+        portable_session(tmp_path),
+        model=None,
+        model_provider=None,
+        events=(
+            Event(
+                kind=EventKind.OPAQUE,
+                payload={"reason": "synthetic_metadata"},
+                provenance=Provenance(0, "system"),
+            ),
+        ),
+        raw_record_count=1,
+    )
+    session_id = "ses_" + TARGET_UUID.replace("-", "")
+    data, dropped = opencode.serialize(
+        session,
+        session_id=session_id,
+        cwd=tmp_path,
+        cli_version="2.0.23",
+        provider_id="builtin:zai-coding-plan",
+        model_id="GLM-5.2",
+    )
+    value = json.loads(data)
+    assert value["messages"] == []
+    assert value["info"]["model"] == {"id": "GLM-5.2", "providerID": "builtin:zai-coding-plan"}
+    assert dropped == {"opaque:synthetic_metadata": 1}
+    with pytest.raises(SessionMigrateError, match="no resumable conversation context"):
+        opencode.validate_native_bytes(data, session_id)
+    with pytest.raises(SessionMigrateError, match="no resumable conversation context"):
+        convert_session(
+            session,
+            ConversionOptions(
+                target_format=TargetFormat.OPENCODE,
+                target_cli_version="2.0.23",
+                cwd=tmp_path,
+                model_provider="builtin:zai-coding-plan",
+                model="GLM-5.2",
+            ),
+        )
+
+
+DOCUMENT_NAME = "pasted-text-20260715-005653-778b014a.txt"
+DOCUMENT_TEXT = b"PASTED_DOCUMENT_NONCE_9c41\n"
+DOCUMENT_BASE64 = "UEFTVEVEX0RPQ1VNRU5UX05PTkNFXzljNDEK"
+
+
+def _document_session(tmp_path: Path, *, text: str | None = "summarize this paste") -> Session:
+    events: list[Event] = []
+    if text is not None:
+        events.append(
+            Event(
+                EventKind.MESSAGE,
+                Provenance(0, "message:user"),
+                role=Role.USER,
+                text=text,
+                timestamp="2026-08-30T12:00:00Z",
+            )
+        )
+    events.extend(
+        [
+            Event(
+                EventKind.CONTEXT,
+                Provenance(0, "message:user", block_index=2),
+                role=Role.USER,
+                timestamp="2026-08-30T12:00:00Z",
+                payload={
+                    "block_type": "document",
+                    "name": DOCUMENT_NAME,
+                    "mime": "text/plain",
+                    "data": DOCUMENT_BASE64,
+                },
+            ),
+            Event(
+                EventKind.MESSAGE,
+                Provenance(1, "message:assistant"),
+                role=Role.ASSISTANT,
+                text="read it",
+                timestamp="2026-08-30T12:00:01Z",
+            ),
+        ]
+    )
+    return Session(
+        source_format=AgentFormat.ZCODE,
+        source_path=Path("zcode:sess_probe"),
+        source_sha256="0" * 64,
+        session_id="sess_probe",
+        cwd=tmp_path,
+        started_at="2026-08-30T12:00:00Z",
+        cli_version="0.18.4",
+        model="GLM-5.2",
+        title="Pasted text",
+        events=tuple(events),
+        raw_record_count=4,
+        model_provider="builtin:zai-coding-plan",
+    )
+
+
+def test_opencode_legacy_document_context_becomes_inline_file_part(tmp_path: Path) -> None:
+    artifact = convert_session(
+        _document_session(tmp_path),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+
+    assert artifact.dropped == {}
+    value = json.loads(artifact.native_bytes)
+    user = value["messages"][0]
+    assert user["info"]["role"] == "user"
+    assert [part["type"] for part in user["parts"]] == ["text", "file"]
+    assert user["parts"][0]["text"] == "summarize this paste"
+    file_part = user["parts"][1]
+    assert file_part["mime"] == "text/plain"
+    assert file_part["filename"] == DOCUMENT_NAME
+    assert file_part["url"] == f"data:text/plain;base64,{DOCUMENT_BASE64}"
+    assert base64.b64decode(file_part["url"].split(";base64,", 1)[1]) == DOCUMENT_TEXT
+    opencode.validate_native_bytes(artifact.native_bytes, artifact.session_id)
+
+
+def test_opencode_v2_document_context_becomes_named_inline_file(tmp_path: Path) -> None:
+    artifact = convert_session(
+        _document_session(tmp_path),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            target_cli_version="2.0.23",
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+
+    assert artifact.dropped == {}
+    value = json.loads(artifact.native_bytes)
+    user = next(message for message in value["messages"] if message["type"] == "user")
+    assert user["text"] == "summarize this paste"
+    assert user["files"] == [
+        {
+            "name": DOCUMENT_NAME,
+            "mime": "text/plain",
+            "data": DOCUMENT_BASE64,
+            "source": {"type": "inline"},
+        }
+    ]
+    opencode.validate_native_bytes(artifact.native_bytes, artifact.session_id)
+
+
+def test_opencode_document_only_user_message_is_preserved(tmp_path: Path) -> None:
+    legacy = convert_session(
+        _document_session(tmp_path, text=None),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            target_cli_version="1.17.20",
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+    legacy_value = json.loads(legacy.native_bytes)
+    legacy_parts = legacy_value["messages"][0]["parts"]
+    assert [part["type"] for part in legacy_parts] == ["file"]
+    assert legacy_parts[0]["filename"] == DOCUMENT_NAME
+    opencode.validate_native_bytes(legacy.native_bytes, legacy.session_id)
+
+    v2 = convert_session(
+        _document_session(tmp_path, text=None),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            target_cli_version="2.0.23",
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+    v2_value = json.loads(v2.native_bytes)
+    v2_user = next(message for message in v2_value["messages"] if message["type"] == "user")
+    assert v2_user["text"] == ""
+    assert v2_user["files"] == [
+        {
+            "name": DOCUMENT_NAME,
+            "mime": "text/plain",
+            "data": DOCUMENT_BASE64,
+            "source": {"type": "inline"},
+        }
+    ]
+    opencode.validate_native_bytes(v2.native_bytes, v2.session_id)
+
+
+def test_opencode_messages_without_documents_are_unchanged(tmp_path: Path) -> None:
+    session = _document_session(tmp_path)
+    without_document = replace(
+        session,
+        events=tuple(
+            event
+            for event in session.events
+            if not (
+                event.kind == EventKind.CONTEXT and event.payload.get("block_type") == "document"
+            )
+        ),
+    )
+
+    legacy = convert_session(
+        without_document,
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            target_cli_version="1.17.20",
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+    legacy_value = json.loads(legacy.native_bytes)
+    assert [part["type"] for part in legacy_value["messages"][0]["parts"]] == ["text"]
+    assert b'"file"' not in legacy.native_bytes
+
+    v2 = convert_session(
+        without_document,
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            target_cli_version="2.0.23",
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+    v2_user = next(
+        message for message in json.loads(v2.native_bytes)["messages"] if message["type"] == "user"
+    )
+    assert "files" not in v2_user
+    assert b'"files"' not in v2.native_bytes
+
+
+def test_opencode_oversized_document_is_counted_and_omitted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(opencode, "MAX_DOCUMENT_BASE64_CHARS", 8)
+    artifact = convert_session(
+        _document_session(tmp_path),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+
+    assert artifact.dropped == {"context:document": 1}
+    value = json.loads(artifact.native_bytes)
+    assert [part["type"] for part in value["messages"][0]["parts"]] == ["text"]
+    opencode.validate_native_bytes(artifact.native_bytes, artifact.session_id)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"name": ""},
+        {"data": "not base64!"},
+        {"name": "n" * (opencode.MAX_DOCUMENT_NAME_CHARS + 1)},
+    ],
+)
+def test_opencode_v2_validator_rejects_malformed_document_attachments(
+    tmp_path: Path, change: dict[str, object]
+) -> None:
+    artifact = convert_session(
+        _document_session(tmp_path),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            target_cli_version="2.0.23",
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+    value = json.loads(artifact.native_bytes)
+    user = next(message for message in value["messages"] if message["type"] == "user")
+    user["files"][0].update(change)
+    with pytest.raises(SessionMigrateError):
+        opencode.validate_native_bytes(json.dumps(value).encode(), artifact.session_id)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"mime": "application/pdf"},
+        {"name": ""},
+        {"data": "not base64!"},
+    ],
+)
+def test_opencode_unportable_document_context_is_counted(
+    tmp_path: Path, change: dict[str, object]
+) -> None:
+    session = _document_session(tmp_path)
+    events = tuple(
+        replace(event, payload={**event.payload, **change})
+        if event.kind == EventKind.CONTEXT
+        else event
+        for event in session.events
+    )
+    artifact = convert_session(
+        replace(session, events=events),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+
+    assert artifact.dropped == {"context:document": 1}
+    value = json.loads(artifact.native_bytes)
+    assert [part["type"] for part in value["messages"][0]["parts"]] == ["text"]
+    opencode.validate_native_bytes(artifact.native_bytes, artifact.session_id)
+
+
+def test_opencode_legacy_validator_rejects_oversized_document_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifact = convert_session(
+        _document_session(tmp_path),
+        ConversionOptions(
+            target_format=TargetFormat.OPENCODE,
+            session_id=TARGET_ID,
+            cwd=tmp_path,
+        ),
+    )
+    value = json.loads(artifact.native_bytes)
+    file_part = value["messages"][0]["parts"][1]
+    file_part["url"] = f"data:text/plain;base64,{base64.b64encode(b'x' * 32).decode()}"
+    monkeypatch.setattr(opencode, "MAX_DOCUMENT_BASE64_CHARS", 8)
+    with pytest.raises(SessionMigrateError):
+        opencode.validate_native_bytes(json.dumps(value).encode(), artifact.session_id)
+    file_part["url"] = f"data:text/plain;base64,{DOCUMENT_BASE64}"
+    file_part["filename"] = ""
+    with pytest.raises(SessionMigrateError):
+        opencode.validate_native_bytes(json.dumps(value).encode(), artifact.session_id)

@@ -19,6 +19,7 @@ from session_migrate.formats import (
     pi,
     qwen,
     vibe,
+    zcode,
 )
 
 __all__ = [
@@ -40,4 +41,5 @@ __all__ = [
     "pi",
     "qwen",
     "vibe",
+    "zcode",
 ]

@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "fixture_id": "zcode-0.15.2-portable-rich",
+  "format": "zcode",
+  "case": "portable-rich",
+  "native_session_id": "sess_6f1c3a2e-8b47-4d59-9c02-7ae51d3b90f4",
+  "native_title": "SANITIZED_NATIVE_ZCODE_SESSION_TITLE",
+  "native_cwd": "//fixture/work",
+  "producer": {
+    "name": "ZCode",
+    "version": "0.15.2",
+    "package_or_tag": "v0.15.2",
+    "source_commit": null,
+    "platform": "win32-x64",
+    "binary_sha256": null,
+    "binary_size": null
+  },
+  "capture": {
+    "created_by_exact_cli": true,
+    "capture_kind": "actual_cli_trajectory",
+    "scenario_version": 1,
+    "provider_kind": "vendor",
+    "model_alias": "GLM-5.2",
+    "captured_at": "2026-07-18T17:42:47.127Z",
+    "raw_private_sha256": "38a175cf7cc60f819a46f25d779047ce700b897c55c1ac0511736c02911b6349"
+  },
+  "artifacts": [
+    {
+      "path": "native/db.sqlite",
+      "media_type": "application/vnd.sqlite3",
+      "size": 503808,
+      "sha256": "182e66572a77826b33efcec426ce65667ad0a61119d63d1150b93d09dac906e2",
+      "mode": "0600",
+      "role": "transcript"
+    },
+    {
+      "path": "native/tasks-index.sqlite",
+      "media_type": "application/vnd.sqlite3",
+      "size": 237568,
+      "sha256": "90865832d2e9af65d9352961045d6bef5d3a2ca5790f1da0f5cf824d71561589",
+      "mode": "0600",
+      "role": "metadata"
+    }
+  ],
+  "modalities": {
+    "text": {
+      "attempted": true,
+      "native_accepted": true,
+      "fixture_present": true,
+      "portable": "preserve"
+    },
+    "readable_reasoning": {
+      "attempted": true,
+      "native_accepted": true,
+      "fixture_present": true,
+      "portable": "preserve"
+    },
+    "tool_call": {
+      "attempted": true,
+      "native_accepted": true,
+      "fixture_present": true,
+      "portable": "preserve"
+    },
+    "tool_result": {
+      "attempted": true,
+      "native_accepted": true,
+      "fixture_present": true,
+      "portable": "preserve"
+    },
+    "tool_result_image": {
+      "attempted": false,
+      "native_accepted": false,
+      "fixture_present": false,
+      "portable": "unsupported"
+    },
+    "user_image": {
+      "attempted": false,
+      "native_accepted": false,
+      "fixture_present": false,
+      "portable": "preserve"
+    },
+    "document": {
+      "attempted": false,
+      "native_accepted": false,
+      "fixture_present": false,
+      "portable": "preserve"
+    },
+    "audio": {
+      "attempted": false,
+      "native_accepted": false,
+      "fixture_present": false,
+      "portable": "lossy"
+    },
+    "video": {
+      "attempted": false,
+      "native_accepted": false,
+      "fixture_present": false,
+      "portable": "lossy"
+    },
+    "compaction": {
+      "attempted": false,
+      "native_accepted": false,
+      "fixture_present": false,
+      "portable": "preserve"
+    }
+  },
+  "observations": {
+    "text": "The exact client retained one visible user request and three assistant status and report texts; the reader projects each as a portable user or assistant message.",
+    "readable_reasoning": "Four native reasoning parts carry plain text; the reader projects them as readable reasoning and the sanitized fixture replaces their private text in place.",
+    "tool_call": "The subagent issued eleven native Bash and Read calls with object inputs; native call IDs, tool names, ordering, and input key shapes are preserved.",
+    "tool_result": "All eleven results completed and stay linked by native call IDs; outputs are plain strings stored in tool state and are fabricated in the fixture.",
+    "tool_result_image": "The capture contains no tool-result image evidence; ZCode tool outputs are plain strings inside tool state, so result images cannot occur in this store.",
+    "user_image": "The capture contains no native user file parts; the adapter projects user file images from artifact storage when present, so the policy is preserve without capture evidence.",
+    "document": "The capture contains no native paste or document file parts; the adapter now resolves a `text/plain` part whose absolute path stays inside the `.zcode` data root into a user document context block (base name, mime, base64 data, 1 MiB bound) that OpenCode republishes as an inline attachment, so the policy is preserve without capture evidence. Any other media type, or any path that is missing, outside the root, or oversized, still projects as an explicit nonportable opaque event.",
+    "audio": "The capture contains no audio attempts; non-image native file parts project as explicit nonportable opaque events, so audio is lossy.",
+    "video": "The capture contains no video attempts; non-image native file parts project as explicit nonportable opaque events, so video is lossy.",
+    "compaction": "The bounded capture never compacted; the reader and writer cover portable compaction parts in the adapter suite."
+  },
+  "sanitization": {
+    "required": true,
+    "sanitizer": "scripts/native-corpus/sanitize-zcode.py",
+    "sanitizer_git_sha": "6c9f3b92b0595b27d92d60f20e978a9e06eb8f4d",
+    "mutations": [
+      {
+        "selector": "capture workspace and project identifiers",
+        "category": "path",
+        "count": 36
+      },
+      {
+        "selector": "session, parent, trace, and child-row identity",
+        "category": "uuid",
+        "count": 45
+      },
+      {
+        "selector": "environment metadata fields",
+        "category": "text",
+        "count": 4
+      },
+      {
+        "selector": "session title",
+        "category": "text",
+        "count": 1
+      },
+      {
+        "selector": "native user and assistant message text",
+        "category": "text",
+        "count": 4
+      },
+      {
+        "selector": "native reasoning text",
+        "category": "text",
+        "count": 4
+      },
+      {
+        "selector": "native tool input strings",
+        "category": "text",
+        "count": 16
+      },
+      {
+        "selector": "native tool output strings",
+        "category": "text",
+        "count": 11
+      },
+      {
+        "selector": "native tool metadata strings",
+        "category": "text",
+        "count": 35
+      },
+      {
+        "selector": "non-selected shared-store sessions",
+        "category": "account",
+        "count": 31
+      },
+      {
+        "selector": "client-global app state and usage rows",
+        "category": "account",
+        "count": 4602
+      },
+      {
+        "selector": "desktop task-list and support rows",
+        "category": "account",
+        "count": 146
+      }
+    ],
+    "secret_scan": "pass",
+    "content_review": "pass",
+    "sanitized_artifact_set_sha256": "e4c54c4850cb3a15f7d146be4e8b14189a603d1089523666e38753a42ab0e965",
+    "reloaded_by_exact_cli": true,
+    "reloaded_version": "4.2.0",
+    "reloaded_binary_sha256": "e03e6fe0447a8b2b31545387a4a27c26080a2d1edf1d0b87b9586932e683a2af"
+  },
+  "expectations": {
+    "ir": "expected-ir.jsonl",
+    "ir_sha256": "0ae28e6937a5ef9cd25c48cf0dfa442e4507c9f14e613fb8a5f806775670df02",
+    "event_counts": {
+      "message": 4,
+      "opaque": 16,
+      "thinking": 4,
+      "tool_call": 11,
+      "tool_result": 11
+    },
+    "opaque_loss_reasons": {
+      "zcode_parent_session": 1,
+      "zcode_step-finish_part": 7,
+      "zcode_step-start_part": 7,
+      "zcode_task_type_subagent_child": 1
+    }
+  }
+}

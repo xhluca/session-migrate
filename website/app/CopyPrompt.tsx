@@ -20,6 +20,7 @@ const agents = [
   ["hermes", "Hermes Agent"],
   ["mastracode", "MastraCode"],
   ["devin", "Devin"],
+  ["zcode", "ZCode"],
   ["cursor", "Cursor"],
 ] as const;
 

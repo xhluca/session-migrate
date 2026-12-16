@@ -99,6 +99,10 @@ bounded codecs.
   including observational-memory compaction.
 - Devin follows only the `main_chain_id` ancestry in `sessions.db`; abandoned
   branches remain outside the migrated conversation.
+- ZCode reads one selected `sess_<uuid>` identity from a consistent snapshot of
+  its shared `db.sqlite` after validating the pinned table/migration contract.
+  ZCode's own desktop list additionally filters on the `v2/tasks-index.sqlite`
+  task row, whose `provider` must be `glm`.
 
 ## Write paths
 
@@ -125,6 +129,7 @@ loss_counters)`. No writer reads another source format directly.
 | Hermes Agent | Official exported-session transaction bundle |
 | MastraCode | One-thread LibSQL database artifact |
 | Devin CLI | Schema-v16 transaction bundle |
+| ZCode | Bounded shared-store JSON bundle (`session-migrate.zcode.v1`) |
 
 Every generated artifact is reparsed/validated before publication. Target
 required IDs, timestamps, and metadata may be synthesized. Source tool output,
@@ -171,6 +176,10 @@ silently changed. The source is never overwritten.
 - Hermes reserves the manifest and invokes the pinned official
   `SessionDB.import_sessions` transaction. MastraCode and Devin validate and
   merge a single native identity into their shared database transactionally.
+- ZCode requires both target databases to already exist, refuses every
+  identity collision, upserts the task-index row with the official restore
+  plugin's conflict handling, inserts the session rows and artifact files, and
+  compensates partial writes to either store on failure.
 
 If failure occurs after an external/native installer succeeds, the error says
 that the session may already exist. Blind retry is intentionally avoided.
@@ -179,7 +188,7 @@ that the session may already exist. Blind retry is intentionally avoided.
 
 Claude/Codex writers are pinned to the local integration image; Pi, OMP,
 Copilot, Antigravity, Cursor, Vibe, Muse, Qwen, Kimi, Grok, Kilo,
-OpenHands, Hermes, MastraCode, and Devin to exact host
+OpenHands, Hermes, MastraCode, Devin, and ZCode to exact host
 builds/releases. A source declaring a
 different version produces `unvalidated_source_version`. A
 `--target-cli-version` override changes metadata only for most writers and
@@ -220,12 +229,12 @@ Enumeration covers:
 - Qwen project chat graphs;
 - Grok workspace session directories;
 - OpenHands conversation event directories; and
-- every Hermes, MastraCode, and Devin logical identity inside its shared
+- every Hermes, MastraCode, Devin, and ZCode logical identity inside its shared
   database.
 
 JSONL rows use stat identity. Vibe and Kimi fingerprint both native files.
-Antigravity/Cursor include DB/WAL/SHM fingerprints. Hermes, MastraCode, and
-Devin use per-session inventory fingerprints so unrelated identities remain
+Antigravity/Cursor include DB/WAL/SHM fingerprints. Hermes, MastraCode, Devin,
+and ZCode use per-session inventory fingerprints so unrelated identities remain
 incremental.
 OpenCode and Kilo rows use a fingerprint of every indexed metadata field. Unavailable
 roots retain prior rows instead of falsely marking everything missing.

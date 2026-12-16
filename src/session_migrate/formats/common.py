@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -12,6 +13,7 @@ _PORTABLE_IMAGE_MEDIA_TYPES = {
     "image/png",
     "image/webp",
 }
+PORTABLE_DOCUMENT_MEDIA_TYPES = {"text/plain"}
 _BASE64 = re.compile(r"[A-Za-z0-9+/]*={0,2}")
 
 
@@ -91,6 +93,25 @@ def portable_data_image(value: Any) -> tuple[str, str] | None:
     if media_type not in _PORTABLE_IMAGE_MEDIA_TYPES or not _valid_base64(data):
         return None
     return media_type, data
+
+
+def portable_document(value: Any) -> tuple[str, str, str] | None:
+    """Return validated ``(name, media_type, base64_data)`` for a document block."""
+
+    if not isinstance(value, Mapping):
+        return None
+    name = string(value.get("name"))
+    media_type = string(value.get("mime"))
+    data = value.get("data")
+    if (
+        not name
+        or media_type not in PORTABLE_DOCUMENT_MEDIA_TYPES
+        or not isinstance(data, str)
+        or len(data) % 4
+        or not _BASE64.fullmatch(data)
+    ):
+        return None
+    return name, media_type, data
 
 
 def valid_rfc3339(value: Any) -> str | None:

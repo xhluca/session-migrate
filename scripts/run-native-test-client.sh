@@ -136,6 +136,9 @@ case "$client" in
   vibe)
     tests=(tests/test_vibe_native.py)
     ;;
+  zcode)
+    tests=(tests/test_zcode_native.py)
+    ;;
   *)
     printf 'Unknown native client: %s\n' "$client" >&2
     exit 2

@@ -64,7 +64,11 @@ def test_each_promoted_native_source_converts_to_every_target(
 
     assert artifact.dropped == expected_loss_counters(source, target_name)
     assert_modality_loss_contract(source, target_name, artifact.dropped)
-    assert_artifact_warning_contract(artifact, same_format=fixture.format == target_name)
+    assert_artifact_warning_contract(
+        artifact,
+        same_format=fixture.format == target_name,
+        expect_unvalidated_source_version=fixture.format == "zcode",
+    )
     observation = materialize_and_reparse_target(artifact, tmp_path / "target")
     assert observation.semantics == expected_semantic_signature(
         fixture.expected_signature(), target_name

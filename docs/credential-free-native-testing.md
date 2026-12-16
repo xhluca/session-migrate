@@ -61,6 +61,7 @@ No production credential is read, translated, or written by this workflow.
 | Pi 0.80.6 | Offline RPC with local provider; tools, images, compaction, replay, and append |
 | Qwen 0.22.1 | OpenAI-compatible override; imported history replays and the reply persists |
 | Vibe 2.24.3 | OpenAI-compatible override; native TUI creation, reload, replay, and append |
+| ZCode 0.18.4 | Official `storage-migrate` accepts the writer's shared store byte-identically and rejects a corrupted migration ledger |
 
 Cursor and Devin remain honest partial gates. The test suite does not patch
 their binaries or forge vendor authentication to turn those boundaries into a
@@ -93,3 +94,24 @@ and localhost-only continuation. The same native tests accept an explicitly supp
 select its observed release in the artifact. Legacy `opencode` remains pinned
 to 1.17.20.
 See [the v2 transfer contract](opencode-v2.md).
+
+## ZCode 0.18.4 from source
+
+The `zcode` job pins revision `82a618d43999f50b22115cfba5d602ec2c6b9e8b` of
+`zai-org/ZCode` with Node.js 24.14.0. No prebuilt CLI artifact is published,
+and the desktop AppImage needs a display, so the installer builds the pinned
+`@zcode/cli` workspace from source and runs
+`node apps/zcode-cli/packages/cli/dist/zcode.cjs`.
+
+The gate runs `node <cli> storage-migrate` against an isolated scratch home.
+This is the desktop app's own database-startup validation: it opens the SQLite
+session store and runs the official migration runner with per-migration
+checksum verification. On the writer's output it must exit 0 with:
+
+```json
+{"version":1,"kind":"storage-migrated","applied":[],"backupSkipped":false}
+```
+
+and leave the database byte-identical. With one `schema_migration` checksum
+corrupted it must exit 1 and name the mismatched migration on stderr. The gate
+needs no credentials and sends no model request.
